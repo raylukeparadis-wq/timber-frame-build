@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timber frame build viewer</title>
+<meta name="claude:search" content="A 3D viewer that plays the one-person raising of a timber frame's bents, step by step, from a design sent by the timber frame designer. It shows the slide base, tripod, struts, foot rigs and the queen-and-collar unit swing, with the raise order, lift loads and a step list. Like an assembly animation or a raising plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a framer's raising plan, plain and exact
+   IDEA: the shop drawing pinned beside the frame - the model is the drawing, the list is the order of work
+   PICTURE: the live 3D frame and rigs, filling the main panel
+   COLOUR and TYPE: sawn-pine ground, charcoal ink, steel-blue rig accent, red for rope; Archivo
+   LAYOUT: view left and large, steps and plan in a column at right; stacked under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#f1ede4,#1b1a17);--panel:light-dark(#fbf8f1,#24221e);--ink:light-dark(#22201c,#ece6da);--mute:light-dark(#6d665a,#a79f91);--line:light-dark(#d9d1c2,#3a362f);--acc:light-dark(#3d6a91,#8cb4d8);--rope:#b03a2e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:14px max(2vw,14px) 10px}
+h1{font-size:clamp(22px,3vw,32px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+#msg{color:var(--mute);font-size:14px}
+</style>
+<header><h1 id="title">Timber frame build</h1><span id="msg">Loading the design…</span></header>
+<style>
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;padding:0 max(2vw,14px) 18px}
+.stage{position:relative;min-height:62vh;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#f1ede4}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.cap{position:absolute;left:12px;top:12px;right:12px;pointer-events:none}
+.cap b{display:block;font-size:18px;line-height:1.2;color:#22201c;background:rgba(251,248,241,.9);padding:6px 10px;border-radius:4px;width:fit-content;max-width:100%}
+.cap span{display:block;font-size:14px;color:#5b4a30;background:rgba(251,248,241,.85);padding:2px 10px 6px;border-radius:0 0 4px 4px;width:fit-content;max-width:100%}
+#stepRead{position:absolute;left:12px;bottom:12px;font-size:15px;color:#22201c;background:rgba(251,248,241,.92);padding:5px 10px;border-radius:4px;font-variant-numeric:tabular-nums}
+#stepRead:empty{display:none}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.ctl button,.ctl select{min-height:44px;padding:0 16px;border:1px solid var(--line);background:var(--panel);border-radius:6px;cursor:pointer}
+#play{background:var(--acc);color:#fff;border-color:var(--acc);min-width:92px;font-weight:600}
+.ctl input[type=range]{flex:1 1 200px;accent-color:var(--acc);min-height:44px}
+#clock{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;white-space:nowrap}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.stage{min-height:56vh}}
+</style>
+<div class="wrap">
+<section>
+  <div class="stage">
+    <canvas id="view" aria-label="3D view of the frame and raising rigs; drag to turn, scroll or pinch to zoom"></canvas>
+    <div class="cap"><b id="stepTitle"></b><span id="stepNote"></span></div>
+    <div id="stepRead"></div>
+  </div>
+  <div class="ctl">
+    <button id="prev" aria-label="Previous step">◀</button>
+    <button id="play" aria-pressed="false">Play</button>
+    <button id="next" aria-label="Next step">▶</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position in the build">
+    <span id="clock">0:00</span>
+    <select id="speed" aria-label="Speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  </div>
+</section>
+<style>
+aside{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.card h2{font-size:16px;margin:0 0 8px;font-weight:600}
+#steps{list-style:none;margin:0;padding:0;max-height:38vh;overflow:auto;counter-reset:s;position:relative}
+#steps li{counter-increment:s}
+#steps button{display:flex;gap:8px;width:100%;text-align:left;border:0;background:none;padding:6px 4px;border-radius:4px;cursor:pointer;font-size:14px;line-height:1.35}
+#steps button::before{content:counter(s);color:var(--mute);min-width:1.8em;text-align:right;font-variant-numeric:tabular-nums}
+#steps li.on button{background:color-mix(in srgb,var(--acc) 16%,transparent);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:4px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th:nth-child(4),th:nth-child(5),th:nth-child(6){text-align:right;white-space:nowrap}
+.units,.warn{margin:8px 0 0;padding-left:18px;font-size:13px}
+.warn{color:#a8432b}
+.load{display:grid;gap:8px;font-size:14px}
+.load input[type=text]{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px}
+.load .row{display:flex;flex-wrap:wrap;gap:8px}
+.load button,.load label.btn{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;display:inline-flex;align-items:center}
+.load input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.note{color:var(--mute);font-size:13px;margin:0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<aside>
+  <div class="card"><h2>Steps</h2><ol id="steps"></ol></div>
+  <div class="card"><h2>Raising plan</h2><div id="plan"></div>
+    <p class="note">Weights are green timber only. Loads follow the same sums as the project's Python checks; have an engineer confirm them.</p></div>
+  <div class="card load"><h2>Design</h2>
+    <input id="link" type="text" placeholder="Paste a build link (…#d=…)" aria-label="Build link">
+    <div class="row"><button id="openLink">Open link</button>
+      <label class="btn" for="file">Load JSON file</label><input id="file" type="file" accept=".json,application/json">
+      <button id="copy">Copy link</button></div>
+    <p class="note">The designer's "Show the build" button opens this page with the design in the link.</p>
+  </div>
+</aside>
+</div>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
