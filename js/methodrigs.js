@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { MAT, boxMesh, rod, setRod } from './scene3d.js';
 import { METHODS, pullsAt } from './methods.js';
+import { jambLayout } from './supports.js';
 
 const ARC_SEG = 10, D2R = Math.PI / 180;
 const SHELL = new THREE.MeshLambertMaterial({ color: 0xd81b8c, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
@@ -25,7 +26,13 @@ export function buildMethodRigs(scene) {
   R.bar = rod(MAT.steel, 1.6);
   R.winch = boxMesh([-10, -8, 0], [10, 8, 16], MAT.dark);
   R.plate = boxMesh([-8, -8, 0], [8, 8, 0.8], MAT.steel);
-  R.pit = boxMesh([-32, -27, 0.05], [32, 27, 0.6], MAT.dark);
+  R.pit = boxMesh([-32, -27, 0.05], [32, 27, 0.6], MAT.alarm);             // off the slab: flashes red
+  // slide track: two C6 channel tracks, carriages, struts, crossbar, tie brackets
+  R.tracks = [0, 1].map(() => boxMesh([-3, -0.5, 0], [3, 0.5, 2], MAT.steel));
+  R.carr = [0, 1].map(() => boxMesh([-5, -9, 2], [5, 9, 6], MAT.steel2));
+  R.struts = [0, 1].map(() => rod(MAT.dark, 2));
+  R.tieBr = [0, 1].map(() => boxMesh([-4, -4, -4], [4, 4, 4], MAT.steel2));
+  R.cross = rod(MAT.steel, 1.5);
   // counterweight, in the axle's frame: 6x10 arm on the centre post's outer face, platform, drums
   R.cwg.matrixAutoUpdate = false;
   R.cwg.add(boxMesh([-3, -108, 23], [3, -12, 33], TIMBER));
@@ -39,7 +46,8 @@ export function buildMethodRigs(scene) {
     w.scale.set(10.8, 10.8, 1); w.position.set(x, y, 38.5); w.userData.y = y;
     R.cwg.add(shell, w); R.water.push(w);
   }
-  for (const m of [...R.ropes, ...R.axles, ...R.saddles, R.bar, R.winch, R.plate, R.pit]) R.g.add(m);
+  for (const m of [...R.ropes, ...R.axles, ...R.saddles, R.bar, R.winch, R.plate, R.pit, ...R.tracks, ...R.carr,
+                   ...R.struts, ...R.tieBr, R.cross]) R.g.add(m);
   R.onBent.add(R.cwg);
   R.onBent.visible = false;
   scene.add(R.g);
@@ -55,16 +63,15 @@ export function hideMethod(R) {
 // x positions for the quadrants, axles and saddles: the outer door posts if the bent has them,
 // otherwise just inside the corner posts; a centre axle only where a post stands on the centre line.
 function layout(b, m) {
-  const xp = b.members.filter(q => q.kind === 'post' && q.role !== 'corner').map(q => (q.x0 + q.x1) / 2);
-  const outer = xp.filter(x => Math.abs(x) > 24).map(Math.abs);
-  const jx = outer.length ? Math.max(...outer) : b.postX - 28, centre = xp.some(x => Math.abs(x) < 12);
-  return { qx: m.axleZ ? jx - 8 : b.postX - 14, jx, centre };
+  const J = jambLayout(b);
+  return { qx: m.axleZ ? J.jx - 8 : b.postX - 14, ...J };
 }
 
 // a: { model, b, p, mp, obj, th, pz, brackets, cw }
 export function drawMethod(R, a) {
   hideMethod(R);
   const { model, b, p, mp, obj, th } = a, m = METHODS[mp.key], piv = mp.piv, s = p.s, sill = model.building.sill;
+  if (m.strut) return drawSlide(R, a, m, sill);
   const L = layout(b, m);
   if (R.onBent.parent !== obj.outer) obj.outer.add(R.onBent);
   R.onBent.visible = true;
@@ -92,7 +99,8 @@ export function drawMethod(R, a) {
   R.winch.position.set(0, yW + s * 12, 0);
   R.plate.position.set(0, yW, 0);
   if (m.axleZ) {
-    const ax = sill + piv.pz0, shafts = [[-(L.jx + 8), -(L.jx - 27)], [L.jx - 27, L.jx + 8], ...(L.centre ? [[-10, 10]] : [])];
+    const out = L.corner ? 2 : 8;                                   // at the corner posts the shaft stops inside them
+    const ax = sill + piv.pz0, shafts = [[-(L.jx + out), -(L.jx - 27)], [L.jx - 27, L.jx + out], ...(L.centre ? [[-10, 10]] : [])];
     shafts.forEach(([x0, x1], k) => setRod(R.axles[k], [x0, piv.py, ax], [x1, piv.py, ax]));
     const sx = [-(L.jx - 22), L.jx - 22, ...(L.centre ? [0] : [])];
     sx.forEach((x, k) => { const sd = R.saddles[k]; sd.visible = true; sd.scale.set(1, 1, ax - 2.6); sd.position.set(x, piv.py, 0); });
@@ -117,6 +125,25 @@ export function drawMethod(R, a) {
     R.pit.position.set(0, tipY, 0);
   }
   R.cwg.matrixWorldNeedsUpdate = true;
+}
+
+// Slide track: tracks on the slab, carriages, struts up to the tie brackets, crossbar, rope to the winch.
+function drawSlide(R, a, m, sill) {
+  const { mp, th, p } = a, q = pullsAt(mp, th).slide, s = p.s, py = mp.piv.py, zt = sill + mp.zTrack;
+  const y0 = py + s * (mp.outMin - 14), y1 = py + s * (mp.outMax + 16), yc = q.cy;
+  [-1, 1].forEach((k, j) => {
+    const x = k * mp.bx, tr = R.tracks[j];
+    tr.visible = true; tr.scale.set(1, Math.abs(y1 - y0), 1); tr.position.set(x, (y0 + y1) / 2, 0);
+    R.carr[j].visible = true; R.carr[j].position.set(x, yc, 0);
+    const top = [x, q.P[0], sill + q.P[1]];
+    setRod(R.struts[j], [x, yc, zt], top);
+    R.tieBr[j].visible = true; R.tieBr[j].position.set(...top);
+  });
+  setRod(R.cross, [-mp.bx, yc, zt], [mp.bx, yc, zt]);
+  const yw = py + s * 20;
+  setRod(R.ropes[2], [0, yc, zt], [0, yw, 12]);
+  R.winch.visible = R.plate.visible = true;
+  R.winch.position.set(0, yw - s * 14, 0); R.plate.position.set(0, yw, 0);
 }
 
 // The two foot rigs at the corner post feet (the quadrant method turns on them like the tripod).

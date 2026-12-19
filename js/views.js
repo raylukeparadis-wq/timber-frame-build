@@ -11,6 +11,8 @@
 import * as THREE from 'three';
 import { MAT, boxMesh } from './scene3d.js';
 import { PIN_U } from './model.js';
+import { findJoints } from './joints.js';
+export { findJoints };
 
 const $ = id => document.getElementById(id);
 const JM = { tenon: new THREE.MeshLambertMaterial({ color: 0x2f6fd0, side: THREE.DoubleSide }),
@@ -19,46 +21,15 @@ const JM = { tenon: new THREE.MeshLambertMaterial({ color: 0x2f6fd0, side: THREE
 const WOOD = ['ewp', 'hem', 'oak'];
 export const VIEW = { mode: 'build', explode: 0.6, joints: true, axis: null, pos: 0, flip: false };
 
-const boxOf = m => ({ x0: m.x0, x1: m.x1, u0: m.u0 - (m.tenonDown || 0), u1: m.u1 + (m.tenonUp || 0), v0: m.v0, v1: m.v1 });
-const inside = (lo, hi, a, b) => a >= lo - 0.01 && a <= hi + 0.01 && (b === undefined || (b >= lo - 0.01 && b <= hi + 0.01));
-
-// Joints of one bent: [{ owner, recv, tenon: [a, b], mortise: [a, b] }] boxes in bent coords
-// (x, u - PIN_U, v), or brace ends { owner, recv, end: 'a' | 'b' }.
-export function findJoints(bent) {
-  const boxes = bent.members.filter(m => !m.brace), out = [];
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-    const A = boxOf(boxes[i]), B = boxOf(boxes[j]);
-    const O = { x0: Math.max(A.x0, B.x0), x1: Math.min(A.x1, B.x1), u0: Math.max(A.u0, B.u0), u1: Math.min(A.u1, B.u1),
-                v0: Math.max(A.v0, B.v0), v1: Math.min(A.v1, B.v1) };
-    if (O.x1 - O.x0 < 0.5 || O.u1 - O.u0 < 0.5 || O.v1 - O.v0 < 0.5) continue;
-    // a member "ends" in the overlap when one of its ends, along its length, lies inside it
-    const ends = M => (M.x1 - M.x0 > M.u1 - M.u0)
-      ? inside(O.x0, O.x1, M.x0) || inside(O.x0, O.x1, M.x1)
-      : inside(O.u0, O.u1, M.u0) || inside(O.u0, O.u1, M.u1);
-    let owner = null, recv = null;
-    if (ends(A) && !ends(B)) { owner = boxes[i]; recv = boxes[j]; }
-    else if (ends(B) && !ends(A)) { owner = boxes[j]; recv = boxes[i]; }
-    else if (ends(A)) {                       // both end there (a queen foot on a tie): the shorter one owns it
-      const len = M => Math.max(M.x1 - M.x0, M.u1 - M.u0);
-      [owner, recv] = len(A) <= len(B) ? [boxes[i], boxes[j]] : [boxes[j], boxes[i]];
-    }
-    if (!owner) continue;
-    const vc = (owner.v0 + owner.v1) / 2, long = owner.x1 - owner.x0 > owner.u1 - owner.u0;
-    const t0 = Math.max(O.v0, vc - 0.75), t1 = Math.min(O.v1, vc + 0.75);
-    const inset = long ? [0, 0.75] : [0.75, 0];              // narrow the tenon across its width
-    const a = [O.x0 + inset[0], O.u0 + inset[1] - PIN_U, t0], b = [O.x1 - inset[0], O.u1 - inset[1] - PIN_U, t1];
-    out.push({ owner, recv, tenon: [a, b], mortise: [a.map((q, k) => q - (k === 2 ? 0.15 : 0.1)), b.map((q, k) => q + (k === 2 ? 0.15 : 0.1))] });
-  }
-  for (const m of bent.members.filter(q => q.brace)) for (const end of ['a', 'b']) {
-    const p = m[end], recv = boxes.find(q => { const B = boxOf(q); return inside(B.x0, B.x1, p[0]) && inside(B.u0, B.u1, p[1]); });
-    if (recv) out.push({ owner: m, recv, end });
-  }
-  return out;
-}
-
 // Adds the joint meshes to a bent object's member groups (hidden until the Exploded view).
 export function addJoints(obj) {
   obj.jointMeshes = [];
+  obj.main = {};
+  for (const m of obj.bent.members) {
+    const g = obj.meshes[m.id], mesh = m.brace ? g.children[0].children[0] : g.children[0];
+    mesh.userData.orig = mesh.material;
+    obj.main[m.id] = mesh;
+  }
   for (const j of findJoints(obj.bent)) {
     const og = obj.meshes[j.owner.id], rg = obj.meshes[j.recv.id];
     let ten, mor;
@@ -73,12 +44,12 @@ export function addJoints(obj) {
       mor = boxMesh([q[0] - 0.1, -m.d / 2 + 0.65, vc - 0.9], [q[1] + 0.1, m.d / 2 - 0.65, vc + 0.9], JM.mortise);
       g.add(mor);
       rg.add(g);
-      obj.jointMeshes.push({ ten, mor: g, morMesh: mor });
+      obj.jointMeshes.push({ ten, mor: g, morMesh: mor, ids: [j.owner.id, j.recv.id] });
     } else {
       ten = boxMesh(j.tenon[0], j.tenon[1], JM.tenon);
       mor = boxMesh(j.mortise[0], j.mortise[1], JM.mortise);
       og.add(ten); rg.add(mor);
-      obj.jointMeshes.push({ ten, mor, morMesh: mor });
+      obj.jointMeshes.push({ ten, mor, morMesh: mor, ids: [j.owner.id, j.recv.id] });
     }
   }
   const ms = obj.bent.members, u0 = Math.min(...ms.map(m => m.brace ? Math.min(m.a[1], m.b[1]) : m.u0));
@@ -87,22 +58,31 @@ export function addJoints(obj) {
   for (const j of obj.jointMeshes) j.ten.visible = j.mor.visible = false;
 }
 
-// Called every frame after the app has posed everything.
-export function applyView(cur, renderer) {
+// Called every frame after the app has posed everything. s: the build state, st: the step now.
+// While a bent is being framed, the joints of the pieces going in show (blue tenons, yellow
+// mortises, green once seated), a piece with nothing under it flashes red and a piece held by
+// two people shows amber.
+export function applyView(cur, renderer, s, st) {
   const ex = VIEW.mode === 'explode', e = ex ? VIEW.explode : 0, showJ = ex && VIEW.joints;
-  for (const o of cur.objs) {
+  const framing = st && st.stg === 'K' && s.sup;
+  cur.objs.forEach((o, i) => {
+    const bs = s.bents[i];
     for (const m of o.bent.members) {
-      const g = o.meshes[m.id], k = 0.55 * e;
-      g.position.x = (m.cg[0] - o.centre[0]) * k;
-      g.position.y = (m.cg[1] - o.centre[1]) * k;
+      const g = o.meshes[m.id], k = 0.55 * e, sl = bs.slide[m.id] || [0, 0];
+      g.position.x = sl[0] + (m.cg[0] - o.centre[0]) * k;
+      g.position.y = sl[1] + (m.cg[1] - o.centre[1]) * k;
+      const st2 = framing && s.sup.i === i ? s.sup.st.get(m.id) : null, mesh = o.main[m.id];
+      mesh.material = st2 === 'none' ? MAT.alarm : st2 === 'two' ? MAT.amber : mesh.userData.orig;
     }
+    const hl = framing && s.hl && s.hl.i === i ? s.hl : null;
     for (const j of o.jointMeshes) {
-      j.ten.visible = j.mor.visible = showJ;
-      const seated = e < 0.03;
+      const live = hl && j.ids.some(id => hl.ids.has(id)) && j.ids.every(id => bs.shown.has(id));
+      j.ten.visible = j.mor.visible = showJ || !!live;
+      const seated = live ? hl.seated : e < 0.03;
       j.ten.material = seated ? JM.joined : JM.tenon;
       j.morMesh.material = seated ? JM.joined : JM.mortise;
     }
-  }
+  });
   for (const k of WOOD) { MAT[k].transparent = showJ; MAT[k].opacity = showJ ? 0.3 : 1; MAT[k].depthWrite = !showJ; }
   MAT.tenon.color.setHex(showJ ? 0x2f6fd0 : 0x7a5232);
   renderer.clippingPlanes = VIEW.mode === 'section' && VIEW.plane ? [VIEW.plane] : [];
