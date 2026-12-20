@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timber frame build viewer</title>
+<meta name="claude:search" content="A 3D viewer that plays the one-person raising of a timber frame's bents, step by step, from a design sent by the timber frame designer. It shows the slide base, tripod, struts, foot rigs, quadrants, axle rig and drum counterweight and the queen-and-collar unit swing, an exploded view of the joints and a section cut, with the raise order, lift loads and a step list. Like an assembly animation or a raising plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a framer's raising plan, plain and exact
+   IDEA: the shop drawing pinned beside the frame - the model is the drawing, the list is the order of work
+   PICTURE: the live 3D frame and rigs, filling the main panel
+   COLOUR and TYPE: sawn-pine ground, charcoal ink, steel-blue rig accent, red for rope; Archivo
+   LAYOUT: view left and large, steps and plan in a column at right; stacked under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#f1ede4,#1b1a17);--panel:light-dark(#fbf8f1,#24221e);--ink:light-dark(#22201c,#ece6da);--mute:light-dark(#6d665a,#a79f91);--line:light-dark(#d9d1c2,#3a362f);--acc:light-dark(#3d6a91,#8cb4d8);--rope:#b03a2e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:14px max(2vw,14px) 10px}
+h1{font-size:clamp(22px,3vw,32px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+#msg{color:var(--mute);font-size:14px}
+</style>
+<header><h1 id="title">Timber frame build</h1><span id="msg">Loading the design…</span></header>
+<style>
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;padding:0 max(2vw,14px) 18px}
+.stage{position:relative;min-height:62vh;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#f1ede4}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.cap{position:absolute;left:12px;top:12px;right:12px;pointer-events:none}
+.cap b{display:block;font-size:18px;line-height:1.2;color:#22201c;background:rgba(251,248,241,.9);padding:6px 10px;border-radius:4px;width:fit-content;max-width:100%}
+.cap span{display:block;font-size:14px;color:#5b4a30;background:rgba(251,248,241,.85);padding:2px 10px 6px;border-radius:0 0 4px 4px;width:fit-content;max-width:100%}
+#stepRead{position:absolute;left:12px;bottom:12px;font-size:15px;color:#22201c;background:rgba(251,248,241,.92);padding:5px 10px;border-radius:4px;font-variant-numeric:tabular-nums}
+#stepRead:empty{display:none}
+#stepRead{max-width:calc(100% - 150px)}
+#notes{position:absolute;right:12px;bottom:44px;font:600 13px/1 system-ui,sans-serif;color:#22201c;background:rgba(251,248,241,.92);
+  border:1px solid #b9ab8f;border-radius:4px;padding:7px 10px;cursor:pointer}
+#notes[aria-pressed="false"]{color:#7a6d55;background:rgba(251,248,241,.6)}
+.stage.nonotes #stepNote,.stage.nonotes #stepRead{display:none}
+#mkey{position:absolute;right:12px;bottom:12px;font:600 13px/1 ui-monospace,monospace;color:#22201c;background:rgba(251,248,241,.92);padding:6px 8px;border-radius:4px;letter-spacing:.04em}
+#steps code{font:600 12px ui-monospace,monospace;color:var(--mute);margin-right:4px}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.ctl button,.ctl select{min-height:44px;padding:0 16px;border:1px solid var(--line);background:var(--panel);border-radius:6px;cursor:pointer}
+#play{background:var(--acc);color:#fff;border-color:var(--acc);min-width:92px;font-weight:600}
+.ctl input[type=range]{flex:1 1 200px;accent-color:var(--acc);min-height:44px}
+#clock{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;white-space:nowrap}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.views{margin-top:10px;display:grid;gap:8px}
+.seg{display:flex;flex-wrap:wrap;gap:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;width:fit-content;max-width:100%}
+.seg button{min-height:44px;padding:0 16px;border:0;border-right:1px solid var(--line);background:var(--panel);cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff;font-weight:600}
+.vrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px}
+.vrow[hidden]{display:none}
+.vrow .grow{flex:1 1 200px;display:flex;align-items:center;gap:8px}
+.vrow input[type=range]{flex:1;accent-color:var(--acc);min-height:44px}
+.vrow select,.vrow button{min-height:44px;padding:0 12px;border:1px solid var(--line);background:var(--panel);border-radius:6px;cursor:pointer}
+.vrow .chk{display:inline-flex;align-items:center;gap:6px;min-height:44px}
+.vrow .chk input{width:20px;height:20px;accent-color:var(--acc)}
+.key{color:var(--mute);display:inline-flex;align-items:center;gap:4px 6px;flex-wrap:wrap}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-left:6px}
+#secRead{color:var(--mute);font-variant-numeric:tabular-nums}
+#methods{display:grid;gap:8px}
+#methods label{display:grid;gap:4px;font-size:14px}
+#methods select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.stage{min-height:56vh}}
+</style>
+<div class="wrap">
+<section>
+  <div class="stage">
+    <canvas id="view" aria-label="3D view of the frame and raising rigs; drag to turn, scroll or pinch to zoom"></canvas>
+    <div class="cap"><b id="stepTitle"></b><span id="stepNote"></span></div>
+    <div id="mkey" title="Raising method of each bent: T tripod, Q quadrants, A axle rig, C counterweight, S slide track, N off a standing bent"></div>
+    <div id="stepRead"></div>
+    <button id="notes" aria-pressed="true" title="Show or hide the step notes and readout">Notes on</button>
+  </div>
+  <div class="ctl">
+    <button id="prev" aria-label="Previous step">◀</button>
+    <button id="play" aria-pressed="false">Play</button>
+    <button id="next" aria-label="Next step">▶</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position in the build">
+    <span id="clock">0:00</span>
+    <select id="speed" aria-label="Speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  </div>
+  <div class="views">
+    <div class="seg" role="group" aria-label="View type">
+      <button data-v="build" aria-pressed="true">Build</button><button data-v="explode" aria-pressed="false">Exploded joints</button><button data-v="section" aria-pressed="false">Section cut</button>
+    </div>
+    <div id="vExplode" class="vrow" hidden>
+      <label class="grow">Pull apart <input id="explode" type="range" min="0" max="100" value="60" aria-label="How far apart"></label>
+      <label class="chk"><input id="joints" type="checkbox" checked> Joints</label>
+      <span class="key"><i style="background:#2f6fd0"></i>tenon <i style="background:#e8b923"></i>mortise <i style="background:#2e9e5b"></i>seated</span>
+    </div>
+    <div id="vSection" class="vrow" hidden>
+      <select id="secAt" aria-label="Where to cut"></select>
+      <input id="secPos" class="grow" type="range" min="0" max="100" value="50" aria-label="Cut position">
+      <span id="secRead"></span>
+      <button id="secFlip">Flip side</button><button id="secLook">Look at the cut</button>
+    </div>
+  </div>
+</section>
+<style>
+aside{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.card h2{font-size:16px;margin:0 0 8px;font-weight:600}
+#steps{list-style:none;margin:0;padding:0;max-height:38vh;overflow:auto;counter-reset:s;position:relative}
+#steps li{counter-increment:s}
+#steps button{display:flex;gap:8px;width:100%;text-align:left;border:0;background:none;padding:6px 4px;border-radius:4px;cursor:pointer;font-size:14px;line-height:1.35}
+#steps button::before{content:counter(s);color:var(--mute);min-width:1.8em;text-align:right;font-variant-numeric:tabular-nums}
+#steps li.on button{background:color-mix(in srgb,var(--acc) 16%,transparent);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:4px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th:nth-child(4),th:nth-child(5),th:nth-child(6){text-align:right;white-space:nowrap}
+.units,.warn{margin:8px 0 0;padding-left:18px;font-size:13px}
+.warn{color:#a8432b}
+.stopnote{margin:8px 0 0;padding:8px 10px;border-left:4px solid #b03a2e;background:color-mix(in srgb,#b03a2e 10%,transparent);font-size:14px}
+.cap b.stop{color:#fff;background:#b03a2e}
+.load{display:grid;gap:8px;font-size:14px}
+.load input[type=text]{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px}
+.load .row{display:flex;flex-wrap:wrap;gap:8px}
+.load button,.load label.btn{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;display:inline-flex;align-items:center}
+.load input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.note{color:var(--mute);font-size:13px;margin:0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<aside>
+  <div class="card"><h2>Steps</h2><ol id="steps"></ol></div>
+  <div class="card"><h2>Raising method</h2><div id="methods"></div>
+    <p class="note">For each end bent. Interior bents are lifted off a standing bent whichever you choose.</p></div>
+  <div class="card"><h2>Assembly order</h2>
+    <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="useOrder" style="width:20px;height:20px"> Build bents in my puzzle order</label>
+    <ul id="orderList" class="note" style="padding-left:18px;margin:4px 0"></ul>
+    <p class="note">Work out the order in the <a id="openPuzzle" href="assemble.html">bent assembly puzzle</a>; on this site the viewer picks it up by itself. From another phone or computer, paste what its “Copy for the viewer (JSON)” button copied:</p>
+    <textarea id="orderText" aria-label="Order copied from the puzzle" style="width:100%;height:70px;margin-top:6px;font-size:13px"></textarea>
+    <div class="load"><div class="row"><button id="pasteOrder">Use pasted order</button></div></div>
+    <p class="note" id="orderMsg" style="color:var(--bad,#c62f24)"></p></div>
+  <div class="card"><h2>Raising plan</h2><div id="plan"></div>
+    <p class="note">Weights are green timber only. Loads follow the same sums as the project's Python checks; have an engineer confirm them.</p></div>
+  <div class="card load"><h2>Design</h2>
+    <input id="link" type="text" placeholder="Paste a build link (…#d=…)" aria-label="Build link">
+    <div class="row"><button id="openLink">Open link</button>
+      <label class="btn" for="file">Load JSON file</label><input id="file" type="file" accept=".json,application/json">
+      <button id="copy">Copy link</button><button id="issue">Copy issue reference</button></div>
+    <p class="note">The designer's "Show the build" button opens this page with the design in the link. Copy issue reference copies the step code, the time and a link that opens at that moment.</p>
+  </div>
+</aside>
+</div>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="js/app.js?v=20261218q"></script>
+</body>
+</html>
