@@ -1,0 +1,724 @@
+{
+ "format": "tf-build",
+ "version": 1,
+ "units": "in",
+ "name": "24 x 24 frame, 2 bays",
+ "building": {
+  "width": 288,
+  "length": 288,
+  "bays": 2,
+  "sill": 34,
+  "pitch": 10,
+  "sillSection": [
+   10,
+   10
+  ],
+  "wall": {
+   "thick": 10,
+   "footing": 48
+  },
+  "walls": {
+   "left": true,
+   "right": true,
+   "back": true,
+   "front": [
+    [
+     -139,
+     -112
+    ],
+    [
+     112,
+     139
+    ]
+   ]
+  }
+ },
+ "species": {
+  "ewp": {
+   "name": "eastern white pine",
+   "pcf": 36
+  },
+  "brace:woak": {
+   "name": "white oak",
+   "pcf": 63
+  }
+ },
+ "bents": [
+  {
+   "name": "front",
+   "y": 0,
+   "members": [
+    {
+     "id": "post0",
+     "kind": "post",
+     "x0": -149,
+     "x1": -139,
+     "u0": 0,
+     "u1": 102,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "corner",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "post1",
+     "kind": "post",
+     "x0": 139,
+     "x1": 149,
+     "u0": 0,
+     "u1": 102,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "corner",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "queen2",
+     "kind": "queen",
+     "x0": -76,
+     "x1": -68,
+     "u0": 100,
+     "u1": 164,
+     "v0": 1,
+     "v1": 9,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "tenonDown": 4
+    },
+    {
+     "id": "queen3",
+     "kind": "queen",
+     "x0": 68,
+     "x1": 76,
+     "u0": 100,
+     "u1": 164,
+     "v0": 1,
+     "v1": 9,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "tenonDown": 4
+    },
+    {
+     "id": "collar4",
+     "kind": "collar",
+     "x0": -72,
+     "x1": 72,
+     "u0": 152,
+     "u1": 160,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    },
+    {
+     "id": "brace5",
+     "kind": "brace",
+     "a": [
+      -144,
+      71.6
+     ],
+     "b": [
+      -121.6,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace6",
+     "kind": "brace",
+     "a": [
+      144,
+      71.6
+     ],
+     "b": [
+      121.6,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "jamb7",
+     "kind": "post",
+     "x0": -121,
+     "x1": -111,
+     "u0": 0,
+     "u1": 88,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "door post",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "jamb8",
+     "kind": "post",
+     "x0": -5,
+     "x1": 5,
+     "u0": -34,
+     "u1": 88,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "door post",
+     "foot": "slab",
+     "tenonDown": 0
+    },
+    {
+     "id": "jamb9",
+     "kind": "post",
+     "x0": 111,
+     "x1": 121,
+     "u0": 0,
+     "u1": 88,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "door post",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "header10",
+     "kind": "header",
+     "x0": -116,
+     "x1": 0,
+     "u0": 72,
+     "u1": 84,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    },
+    {
+     "id": "header11",
+     "kind": "header",
+     "x0": 0,
+     "x1": 116,
+     "u0": 72,
+     "u1": 84,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    },
+    {
+     "id": "brace12",
+     "kind": "brace",
+     "a": [
+      -72,
+      128.1
+     ],
+     "b": [
+      -44.1,
+      156
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace13",
+     "kind": "brace",
+     "a": [
+      72,
+      128.1
+     ],
+     "b": [
+      44.1,
+      156
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "beam14",
+     "kind": "tie",
+     "x0": -144,
+     "x1": 0,
+     "u0": 88,
+     "u1": 100,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    },
+    {
+     "id": "beam15",
+     "kind": "tie",
+     "x0": 0,
+     "x1": 144,
+     "u0": 88,
+     "u1": 100,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    }
+   ]
+  },
+  {
+   "name": "middle",
+   "y": 144,
+   "members": [
+    {
+     "id": "post0",
+     "kind": "post",
+     "x0": -149,
+     "x1": -139,
+     "u0": 0,
+     "u1": 102,
+     "v0": 0,
+     "v1": 12,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "corner",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "post1",
+     "kind": "post",
+     "x0": 139,
+     "x1": 149,
+     "u0": 0,
+     "u1": 102,
+     "v0": 0,
+     "v1": 12,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "corner",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "ipost2",
+     "kind": "post",
+     "x0": -5,
+     "x1": 5,
+     "u0": -34,
+     "u1": 88,
+     "v0": 0,
+     "v1": 12,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "interior post",
+     "foot": "slab",
+     "tenonDown": 0
+    },
+    {
+     "id": "queen3",
+     "kind": "queen",
+     "x0": -76,
+     "x1": -68,
+     "u0": 100,
+     "u1": 164,
+     "v0": 0,
+     "v1": 12,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "tenonDown": 4
+    },
+    {
+     "id": "queen4",
+     "kind": "queen",
+     "x0": 68,
+     "x1": 76,
+     "u0": 100,
+     "u1": 164,
+     "v0": 0,
+     "v1": 12,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "tenonDown": 4
+    },
+    {
+     "id": "collar5",
+     "kind": "collar",
+     "x0": -72,
+     "x1": 72,
+     "u0": 152,
+     "u1": 160,
+     "v0": 2,
+     "v1": 10,
+     "sp": "ewp"
+    },
+    {
+     "id": "brace6",
+     "kind": "brace",
+     "a": [
+      -144,
+      71.6
+     ],
+     "b": [
+      -121.6,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 4,
+     "v1": 8,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace7",
+     "kind": "brace",
+     "a": [
+      144,
+      71.6
+     ],
+     "b": [
+      121.6,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 4,
+     "v1": 8,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace8",
+     "kind": "brace",
+     "a": [
+      0,
+      64
+     ],
+     "b": [
+      -30,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 4,
+     "v1": 8,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace9",
+     "kind": "brace",
+     "a": [
+      0,
+      64
+     ],
+     "b": [
+      30,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 4,
+     "v1": 8,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace10",
+     "kind": "brace",
+     "a": [
+      -72,
+      128.1
+     ],
+     "b": [
+      -44.1,
+      156
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 4,
+     "v1": 8,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace11",
+     "kind": "brace",
+     "a": [
+      72,
+      128.1
+     ],
+     "b": [
+      44.1,
+      156
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 4,
+     "v1": 8,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "beam12",
+     "kind": "tie",
+     "x0": -144,
+     "x1": 0,
+     "u0": 88,
+     "u1": 100,
+     "v0": 2,
+     "v1": 10,
+     "sp": "ewp"
+    },
+    {
+     "id": "beam13",
+     "kind": "tie",
+     "x0": 0,
+     "x1": 144,
+     "u0": 88,
+     "u1": 100,
+     "v0": 2,
+     "v1": 10,
+     "sp": "ewp"
+    }
+   ]
+  },
+  {
+   "name": "back",
+   "y": 288,
+   "members": [
+    {
+     "id": "post0",
+     "kind": "post",
+     "x0": -149,
+     "x1": -139,
+     "u0": 0,
+     "u1": 102,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "corner",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "post1",
+     "kind": "post",
+     "x0": 139,
+     "x1": 149,
+     "u0": 0,
+     "u1": 102,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "corner",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "ipost2",
+     "kind": "post",
+     "x0": -5,
+     "x1": 5,
+     "u0": 0,
+     "u1": 88,
+     "v0": 0,
+     "v1": 10,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "role": "interior post",
+     "foot": "sill",
+     "tenonDown": 2
+    },
+    {
+     "id": "queen3",
+     "kind": "queen",
+     "x0": -76,
+     "x1": -68,
+     "u0": 100,
+     "u1": 164,
+     "v0": 1,
+     "v1": 9,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "tenonDown": 4
+    },
+    {
+     "id": "queen4",
+     "kind": "queen",
+     "x0": 68,
+     "x1": 76,
+     "u0": 100,
+     "u1": 164,
+     "v0": 1,
+     "v1": 9,
+     "tenonUp": 4,
+     "sp": "ewp",
+     "tenonDown": 4
+    },
+    {
+     "id": "collar5",
+     "kind": "collar",
+     "x0": -72,
+     "x1": 72,
+     "u0": 152,
+     "u1": 160,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    },
+    {
+     "id": "brace6",
+     "kind": "brace",
+     "a": [
+      -144,
+      71.6
+     ],
+     "b": [
+      -121.6,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace7",
+     "kind": "brace",
+     "a": [
+      144,
+      71.6
+     ],
+     "b": [
+      121.6,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "girt8",
+     "kind": "girt",
+     "x0": -144,
+     "x1": 0,
+     "u0": 43,
+     "u1": 49,
+     "v0": 3,
+     "v1": 7,
+     "sp": "ewp"
+    },
+    {
+     "id": "girt9",
+     "kind": "girt",
+     "x0": 0,
+     "x1": 144,
+     "u0": 43,
+     "u1": 49,
+     "v0": 3,
+     "v1": 7,
+     "sp": "ewp"
+    },
+    {
+     "id": "brace10",
+     "kind": "brace",
+     "a": [
+      0,
+      64
+     ],
+     "b": [
+      -30,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace11",
+     "kind": "brace",
+     "a": [
+      0,
+      64
+     ],
+     "b": [
+      30,
+      94
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace12",
+     "kind": "brace",
+     "a": [
+      -72,
+      128.1
+     ],
+     "b": [
+      -44.1,
+      156
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "brace13",
+     "kind": "brace",
+     "a": [
+      72,
+      128.1
+     ],
+     "b": [
+      44.1,
+      156
+     ],
+     "t": 4,
+     "d": 6,
+     "v0": 3,
+     "v1": 7,
+     "sp": "brace:woak"
+    },
+    {
+     "id": "beam14",
+     "kind": "tie",
+     "x0": -144,
+     "x1": 0,
+     "u0": 88,
+     "u1": 100,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    },
+    {
+     "id": "beam15",
+     "kind": "tie",
+     "x0": 0,
+     "x1": 144,
+     "u0": 88,
+     "u1": 100,
+     "v0": 1,
+     "v1": 9,
+     "sp": "ewp"
+    }
+   ]
+  }
+ ]
+}
