@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bent assembly puzzle</title>
+<meta name="claude:search" content="A drag-and-drop puzzle for working out the order a timber frame bent is assembled lying flat: drag each timber from a tray onto the bent, it snaps in when close, joints turn green when the tenon can slide into its mortise and red when it can't, carts and blocks can be moved to hold the pieces, and the order is listed and copied out for the build viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a framer's layout table - plain, exact, hands-on
+   IDEA: the bent drawn flat like a shop drawing, the loose timbers laid out under it like a yard
+   COLOUR and TYPE: sawn-pine ground, charcoal ink, steel-blue carts, green joined, red can't; Archivo
+   LAYOUT: drawing first and large; tools, result and steps under it on a phone, beside it on wide screens */
+:root{color-scheme:light dark;--bg:light-dark(#f1ede4,#1b1a17);--panel:light-dark(#fbf8f1,#24221e);--ink:light-dark(#22201c,#ece6da);
+  --mute:light-dark(#6d665a,#a79f91);--line:light-dark(#d9d1c2,#3a362f);--acc:light-dark(#3d6a91,#8cb4d8);
+  --wood:light-dark(#c99a5b,#b8884a);--woodedge:light-dark(#7a5528,#e0b77d);--ok:#2f8f4e;--bad:#c62f24;--amber:#d68a12;--ready:#e3c21a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:12px max(2vw,12px) 6px}
+h1{font-size:clamp(20px,3vw,28px);line-height:1.05;margin:0;font-weight:800}
+#design{color:var(--mute);font-size:14px}
+#msg{color:var(--bad);font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 max(2vw,12px) 8px}
+.bar select,.bar button,.tools button{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:8px 11px;min-height:40px;cursor:pointer}
+.bar button:active,.tools button:active{background:var(--line)}
+.bar .sp{flex:1}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:0 max(2vw,12px) 24px}
+@media (min-width:1000px){main{grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr)}}
+.stage{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#svg{display:block;width:100%;height:min(74vh,820px);touch-action:none;user-select:none;-webkit-user-select:none}
+.side{display:flex;flex-direction:column;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 6px;font-weight:600}
+.status{font-weight:600}
+.status.warn{color:var(--bad)}
+#count{color:var(--mute);font-size:14px}
+#loads{font-size:14px;color:var(--mute)}
+#red,#dead{font-size:14px;color:var(--bad);font-weight:600}
+#info{font-size:14px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#supname{font-size:14px;font-weight:600;width:100%}
+ol#steps{margin:0;padding-left:26px;font-size:14px;max-height:46vh;overflow:auto}
+ol#steps li{padding:5px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+ol#steps li.conflict{color:var(--bad);font-weight:600}
+ol#steps li.nosup{color:var(--amber)}
+ol#steps li.supstep{color:var(--acc)}
+ol#steps li.benchstep{color:light-dark(#2f5a7d,#a9c8e4)}
+#benchBtn0.on,#benchBtn1.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+#qname0,#qname1{width:5.5em;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-height:40px}
+ol#steps li.later{color:var(--mute);font-style:italic}
+ol#steps li.here{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+#viewing{font-size:14px;color:var(--acc);font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute)}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+#out{width:100%;height:120px;font-size:12px}
+details summary{cursor:pointer;color:var(--acc)}
+details input[type=text]{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+/* drawing */
+.zone{fill:light-dark(#efe7d6,#2b2823)}
+.benchzone{fill:light-dark(#dde6ee,#1f262d)}.benchzone.b1{fill:light-dark(#e3e0ef,#25222e)}
+.zonetag.bench{fill:var(--acc)}
+.pc.bench .body{fill:light-dark(#d9b27a,#a47a42);stroke:var(--acc)}
+.trayzone{fill:light-dark(#e2dccd,#201e1a)}
+.zonetag{font-size:9px;fill:var(--mute);letter-spacing:.08em;font-weight:600}
+.sill{stroke:var(--mute);stroke-dasharray:4 3;stroke-width:1;vector-effect:non-scaling-stroke}
+.sup .body{fill:color-mix(in srgb,var(--acc) 30%,transparent);stroke:var(--acc);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.sup.block .body{fill:color-mix(in srgb,#8a6a3a 40%,transparent);stroke:#8a6a3a}
+.sup.foot .body{fill:color-mix(in srgb,#777 40%,transparent);stroke:#777}
+.sup .arm{fill:color-mix(in srgb,var(--acc) 35%,transparent)}
+.sup .saddle{fill:color-mix(in srgb,var(--acc) 55%,transparent)}
+.sup .tag{font-size:7px;text-anchor:middle;fill:var(--acc);font-weight:600;pointer-events:none}
+.sup.on .body{stroke-width:3;stroke:var(--ink)}
+.hit{fill:transparent;stroke:transparent;stroke-width:10;vector-effect:non-scaling-stroke;cursor:grab}
+.pc .body{stroke-width:1.2;vector-effect:non-scaling-stroke}
+.pc.loose .body{fill:light-dark(#e8cfa4,#6f5534);stroke:var(--woodedge);stroke-dasharray:3 2}
+.pc.placed .body{fill:var(--wood);stroke:var(--woodedge)}
+.pc.two .body{fill:var(--amber)}
+.pc.bad .body{fill:var(--bad);animation:blink .8s steps(2) infinite}
+.pc.dead .deadfill{fill:url(#hatch);pointer-events:none}
+.hatchline{stroke:var(--bad);stroke-width:1.5}
+.pc.dragging .body{fill:var(--wood);stroke:var(--ink);stroke-width:2;filter:drop-shadow(0 3px 3px rgb(0 0 0/.35))}
+.pc.info .body{stroke:var(--acc);stroke-width:3}
+.pc.clash .body{stroke:var(--bad);stroke-width:4;animation:blink .4s steps(2) 5}
+.plan .line{fill:none;stroke:var(--mute);stroke-width:.8;stroke-dasharray:2 3;opacity:.7;vector-effect:non-scaling-stroke}
+.plan.picked .line{stroke:var(--ok);stroke-width:3;stroke-dasharray:6 3;opacity:1;fill:color-mix(in srgb,var(--ok) 18%,transparent);animation:blink 1s steps(2) infinite}
+.plan .hit{cursor:pointer}
+.pc.picked .body{stroke:var(--ok);stroke-width:3.5}
+.plabel{font-size:5.5px;text-anchor:middle;dominant-baseline:central;fill:var(--ink);pointer-events:none;font-weight:600}
+.target{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-dasharray:5 3;vector-effect:non-scaling-stroke}
+.target.near{stroke:var(--ok);stroke-width:3;fill:color-mix(in srgb,var(--ok) 15%,transparent)}
+.mortise{fill:light-dark(#3b2a17,#120c06);stroke:none;pointer-events:none}
+.tenon{fill:none;stroke:light-dark(#3b2a17,#f3d9ae);stroke-width:1;stroke-dasharray:1.5 1;vector-effect:non-scaling-stroke;pointer-events:none}
+.grip circle:not(.hit){fill:var(--acc);stroke:#fff;stroke-width:1;vector-effect:non-scaling-stroke}
+.grip text,.knob text{font-size:9px;text-anchor:middle;dominant-baseline:central;fill:#fff;pointer-events:none;font-weight:800}
+.grip.on circle:not(.hit){fill:var(--ink)}
+.knob circle:not(.hit){fill:var(--ok);stroke:#fff;stroke-width:1;vector-effect:non-scaling-stroke}
+.grip .hit,.knob .hit{fill:transparent;stroke:none;cursor:pointer}
+.asm rect:not(.hit){fill:var(--acc);stroke:#fff;stroke-width:1;vector-effect:non-scaling-stroke}
+.asm text{font-size:10px;font-weight:800;fill:#fff;dominant-baseline:central;pointer-events:none}
+.asm .hit{fill:transparent;stroke:none;cursor:grab}
+.badge{pointer-events:none}.badge rect{fill:var(--panel);stroke:var(--ink);stroke-width:.6;vector-effect:non-scaling-stroke;opacity:.92}
+.badge text{font-size:6px;font-weight:800;text-anchor:middle;dominant-baseline:central;fill:var(--ink)}
+.jt{pointer-events:none;vector-effect:non-scaling-stroke;stroke-width:1}
+.jt.ok{fill:var(--ok);stroke:#fff}
+.jt.bad{fill:var(--bad);stroke:#fff;animation:blink .8s steps(2) infinite}
+.jt.open{fill:light-dark(#8d877c,#77716a);stroke:#fff}
+.jt.ready{fill:var(--ready);stroke:#000}
+@keyframes blink{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.pc.bad .body,.jt.bad,.pc.clash .body{animation:none}}
+</style>
+</head>
+<body>
+<header><h1>Bent assembly puzzle</h1><span id="design">Loading…</span><span id="msg"></span></header>
+<div class="bar">
+  <select id="bent" aria-label="Bent"></select>
+  <label style="display:flex;gap:6px;align-items:center;min-height:40px;font-size:15px"><input type="checkbox" id="dties" style="width:20px;height:20px"> Door post ties</label>
+  <button id="undo" title="Take back the last step">Undo</button>
+  <button id="resetTop" title="Clear this bent and start fresh">Reset</button>
+  <button id="benchTop" title="Open a bench below the pieces tray to frame a sub-assembly on its own">Bench</button>
+  <button id="tidy" title="Put loose pieces back in the tray">Tidy tray</button>
+  <span class="sp"></span>
+  <button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button>
+</div>
+<main>
+  <div class="stage"><svg id="svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The bent lying flat with its loose timbers"></svg></div>
+  <div class="side">
+    <div class="card">
+      <div id="status" class="status">Loading…</div>
+      <div id="count"></div>
+      <div id="red"></div>
+      <div id="dead"></div>
+      <div id="viewing"></div>
+      <button id="latest" hidden>Back to the latest step</button>
+    </div>
+    <div class="card">
+      <h2>Carts and supports</h2>
+      <div id="loads">—</div>
+      <div class="tools" style="margin-top:6px">
+        <button id="addCentre">+ Centre cart</button><button id="addEnd">+ End cart</button><button id="addBlock">+ Block</button><button id="addFoot">+ Foot rig</button>
+      </div>
+      <div class="tools" id="suptools" hidden style="margin-top:6px">
+        <span id="supname"></span>
+        <button id="rotL">Turn ⟲ 45°</button><button id="rotR">Turn ⟳ 45°</button><button id="armBtn">Outrigger</button><button id="delSup">Remove</button>
+      </div>
+      <p style="font-size:13px;color:var(--mute);margin:6px 0 0">Drag a cart or block by its blue ✥ handle (or the cart itself) to move it. Tap it to choose it, then tap the green ⟲ ⟳ knobs beside it to turn it 45° a tap. Moves are saved as a step before the next piece goes on.</p>
+    </div>
+    <div class="card">
+      <h2>Sub-assemblies</h2>
+      <p style="font-size:13px;color:var(--mute);margin:0 0 6px">Each bench, below the pieces tray, holds one sub-assembly framed on its own (say Q1 the door frame, Q2 the queens, collar and queen braces). Show a bench, then tap a timber and its outline on that bench. When it's done, drag its blue ✥ handle up onto the frame (it goes in when close to its outline), or tap Set into the frame.</p>
+      <div class="tools"><button id="lookF">View frame</button></div>
+      <div class="tools" style="margin-top:6px"><button id="benchBtn0">Bench 1: hidden</button><input type="text" id="qname0" aria-label="Bench 1 sub-assembly name" maxlength="12"><button id="look0" hidden>View bench 1</button><button id="setQ0" hidden>Set into the frame</button></div>
+      <div class="tools" style="margin-top:6px"><button id="benchBtn1">Bench 2: hidden</button><input type="text" id="qname1" aria-label="Bench 2 sub-assembly name" maxlength="12"><button id="look1" hidden>View bench 2</button><button id="setQ1" hidden>Set into the frame</button></div>
+    </div>
+    <div class="card"><h2>Piece</h2><div id="info">Tap a piece to see its joints.</div></div>
+    <div class="card">
+      <h2>Order</h2>
+      <ol id="steps"></ol>
+      <div class="tools" style="margin-top:8px">
+        <button id="copyText">Copy order</button><button id="copyJson">Copy for the viewer (JSON)</button><button id="reset">Start over</button>
+      </div>
+      <textarea id="out" hidden></textarea>
+    </div>
+    <div class="card key">
+      <span><i style="background:var(--ok)"></i>joined</span><span><i style="background:var(--bad)"></i>can't close / no support</span>
+      <span><i style="background:var(--ready)"></i>ready to join</span>
+      <span><i style="background:var(--amber)"></i>held by two people</span><span><i style="background:#3b2a17"></i>mortise pocket</span><span><i style="border:1px dashed #3b2a17"></i>tenon</span><span><i style="background:repeating-linear-gradient(45deg,var(--bad) 0 2px,transparent 2px 5px)"></i>can't go in any more</span>
+    </div>
+    <details class="card">
+      <summary>Open another design</summary>
+      <p style="font-size:14px">Paste the link from the designer's “Show the build” button, or open a design file.</p>
+      <input type="text" id="link" placeholder="https://build-barn.paradiserl.com/#d=…">
+      <div class="tools" style="margin-top:6px"><button id="openLink">Open link</button><input type="file" id="file" accept=".json,application/json"></div>
+    </details>
+  </div>
+</main>
+<script type="module" src="js/asm/app.js?v=20261218q"></script>
+</body>
+</html>
