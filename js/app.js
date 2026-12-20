@@ -1,347 +1,449 @@
-// Build viewer: loads a design (from the link, a file or the sample), plans the raise, and
-// plays it in 3D with the step list, controls and the plan summary.
-import { decodeLink, encodeLink, validate, loadDefault } from './payload.js?v=20261218q';
-import { buildModel, UNIT_GROUPS, PIN_U } from './model.js?v=20261218q';
-import { plan as planRaise, RIG } from './planner.js?v=20261218q';
-import { buildSteps, stateAt } from './timeline.js?v=20261218q';
-import { initScene, buildSite, buildBent, poseBent, poseUnit, MAT, flash } from './scene3d.js?v=20261218q';
-import { buildCarts } from './carts.js?v=20261218q';
-import { MLETTER, bentLetter } from './timeline.js?v=20261218q';
-import { buildRigs, hideAll, drawSlide, drawTripod, drawSpreader, setLines, setGuys, buildUnitRigs } from './rigs3d.js?v=20261218q';
-import { METHODS, METHOD_KEYS, centreOpen } from './methods.js?v=20261218q';
-import { buildMethodRigs, drawMethod, hideMethod, showFeet } from './methodrigs.js?v=20261218q';
-import { VIEW, addJoints, applyView, capMaterials, sectionChoices, setPlane } from './views.js?v=20261218q';
+// Bent assembly puzzle (assemble.html): put each timber onto the bent lying flat, by tapping it
+// and then its dotted outline, or by dragging it close. It slides home the way its tenons let it;
+// joints turn green when they close, red when the piece can't get in that way. Pieces can also be
+// framed on a bench, below the pieces tray, as a sub-assembly (Q1, Q2…) and then set into the frame
+// as one. Carts and blocks can be dragged and turned. The order is saved, listed step by step and
+// can be copied out (text, or a tf-order JSON for the build viewer to use later).
+import { buildModel } from '../model.js?v=20261218q';
+import { findJoints } from '../joints.js?v=20261218q';
+import { loadText } from '../assembly.js?v=20261218q';
+import { decodeLink, validate } from '../payload.js?v=20261218q';
+import { fixJoints, nameAll, moveCheck, deadEnds, regionsOf, supportCheck, defaultSupports, supportChanges, TYPES } from './check.js?v=20261218q';
+import { replay, stepBody } from './steps.js?v=20261218q';
+import { withDoorTies, tiesOn, setTies, remember, remembered } from './design.js?v=20261218q';
+import { draw, extent, trayLayout, makeView, toBent } from './draw.js?v=20261218q';
 
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = initScene($('view'));
-window.tfCam = V;                              // for checking in the browser console
-let cur = null, T = 0, playing = false, speed = 1, last = 0;
+const svg = $('svg'), view = makeView(svg);
+const SNAP = 18;                                    // inches from its place that a dropped piece snaps in
+const lb = v => `${Math.round(v).toLocaleString()} lb`;
+const clone = o => JSON.parse(JSON.stringify(o));
 
-function clearScene() {
-  for (const o of [...V.scene.children]) if (o.isGroup) V.scene.remove(o);
+let model, raw = null, bi = 0, b, joints, names, ext, tray, BD = 200;   // BD: one bench's height (the benches sit under the tray)
+let steps = [], supports = [], off = {};           // the order built; live cart layout; loose pieces' offsets
+let viewAt = null, drag = null, sdrag = null, pan = null, info = null, selSup = null, anim = null, pick = null, plan = null, note = null;
+let benchOn = [false, false], flash = new Set(), pinch = null, adrag = null;   // adrag: a whole sub-assembly being dragged     // two benches, each its own sub-assembly
+// bench k sits under the pieces tray (bench 1 first, bench 2 under it), so pieces are dragged down to it,
+// never up over the frame; bdu(k) is how far it is moved from the frame (negative: below)
+const bdu = k => tray.bottom - 12 - ext.u1 - k * (ext.u1 - ext.u0 + 12);
+const shownBenches = R => [0, 1].filter(k => benchOn[k] || R.benches[k].set.size);
+const pointers = new Map();
+
+const R_ = (n = steps.length) => replay(steps, n, { b, joints, front: bi === 0 });
+// step codes: bent letter (F front, B back, 2, 3… inside) + P (puzzle) + step number, e.g. FP4
+const bentLetter = () => (bi === 0 ? 'F' : bi === model.bents.length - 1 ? 'B' : String(bi + 1));
+const code = i => `${bentLetter()}P${i + 1}`;
+const stepText = (r, i) => `${code(i)}  ${stepBody(r, names)}`;
+const bad = r => r.t !== 'sup' && (!r.chk.ok || (r.red && r.red.length));
+// the name the next piece on bench k goes under: its assembly, else its box, else Q1, Q2…
+function benchName(R, k) {
+  if (R.benches[k].name) return R.benches[k].name;
+  const typed = $(`qname${k}`).value.trim();
+  if (typed) return typed;
+  // Q1 is the door frame's name, so a queen, collar and queen brace unit starts at Q2
+  const used = new Set([...steps.filter(s => s.name).map(s => s.name), R.benches[1 - k].name, $(`qname${1 - k}`).value.trim()]);
+  const unit = pick && ['queens', 'collar', 'qbraces'].includes((b.members.find(m => m.id === pick) || {}).group);
+  let q = unit ? 2 : 1; while (used.has(`Q${q}`)) q++;
+  return `Q${q}`;
 }
 
-async function start(payload, source, keepCam = false) {
-  const problems = validate(payload);
-  if (problems.length) { $('msg').textContent = problems.join(' '); return; }
-  clearScene();
-  const model = buildModel(payload), pl = planRaise(model, payload.methods || {}), tl = buildSteps(model, pl);
-  buildSite(V.scene, model);
-  const objs = model.bents.map((b, i) => {
-    const p = pl.bents[i], ids = new Set(p.defer ? b.members.filter(m => UNIT_GROUPS.includes(m.group)).map(m => m.id) : []);
-    const o = buildBent(V.scene, b, ids);
-    const up = pl.units.find(u => u.i === i);
-    if (up) { o.up = up; o.urig = buildUnitRigs(o, b, up); }
-    addJoints(o);
-    const pp = pl.bents[i];
-    if (pp.regions) o.carts = buildCarts(o, b, pp.regions, pp.mp ? pp.mp.piv : { uP: PIN_U, vP: 0 },
-                                         pp.mp ? pp.mp.piv.pz0 : RIG.pinUp, model.building.sill, pp);
-    return o;
-  });
-  cur = { payload, model, pl, tl, objs, rigs: buildRigs(V.scene), mrigs: buildMethodRigs(V.scene) };
-  capMaterials(V.scene);
-  window.tfViewer = cur;                       // for checking in the browser console
-  T = 0;
-  $('title').textContent = model.name;
-  $('msg').textContent = source;
-  renderPlan();
-  renderMethods();
-  renderSteps();
-  renderSection();
-  activeStep = -1;
-  if (!keepCam) frameCamera();
-  draw();
+// ---- drawing ------------------------------------------------------------------------------
+let queued = false;
+// redraw on the next frame, or within 40 ms where frames are held back (some in-app browsers)
+function render() {
+  if (queued) return;
+  queued = true;
+  const go = () => { if (!queued) return; queued = false; try { paint(); } catch (e) { oops(e); } };
+  requestAnimationFrame(go); setTimeout(go, 40);
+}
+function oops(e) { $('msg').textContent = `Something went wrong: ${e.message}. Tap Undo or reload.`; console.error(e); }
+
+function paint() {
+  const R = R_(viewAt ?? steps.length);
+  const sups = viewAt === null ? supports : R.sups, regs = regionsOf(b, sups);
+  const sup = supportCheck(b, R.placed, joints, regs, bi === 0);
+  const dead = new Set(deadEnds(b, R.placed, joints).filter(id => !R.bench.has(id)));
+  const offs = {};
+  for (const m of b.members) offs[m.id] = R.placed.has(m.id) ? [0, 0] : R.bench.has(m.id) ? [0, bdu(R.benchOf(m.id))] : (viewAt === null ? off[m.id] : tray.off[m.id]);
+  if (drag) offs[drag.id] = drag.off;
+  if (adrag) for (const id of R.benches[adrag.k].set) offs[id] = adrag.off;
+  if (anim) for (const id of anim.ids) offs[id] = anim.off;
+  const stepNo = {};
+  R.res.forEach((r, i) => { if (r.t === 'place' || r.t === 'sub') stepNo[r.id] = code(i); });
+  const shown = shownBenches(R);
+  draw(svg, { b, joints, ext, tray, names, pick, stepNo, off: offs, placed: R.placed, bench: R.bench, benchOf: R.benchOf, bdu, shown,
+              benchNames: [benchName(R, 0), benchName(R, 1)], st: sup.st, jstate: R.jstate, supports: sups, selSup, dead, info, flash,
+              drag: drag && drag.moved ? { id: drag.id, near: drag.near } : null,
+              adrag: adrag && adrag.moved ? { ids: [...R.benches[adrag.k].set], near: adrag.near, off: adrag.off, k: adrag.k } : null });
+  panel(R, sup, regs, dead, shown);
 }
 
-// Mounts that can't be bolted to the slab (they flash red in the view).
-function offSlabNote() {
-  const { model, pl } = cur, out = [];
-  for (const i of pl.order) {
-    const p = pl.bents[i], b = model.bents[i];
-    if (p.tripod && p.tripod.feet.some(f => !onSlab(f[0], f[1]))) out.push(`${b.name} bent: tripod feet`);
-    if (p.lift === 'neighbour') out.push(`${b.name} bent: guys holding ${model.bents[p.lifter].name} bent back (outboard)`);
-    if (p.mp && p.mp.key === 'counter') out.push(`${b.name} bent: counterweight landing pad in its pit`);
+function panel(R, sup, regs, dead, shown) {
+  const benchShow = shown.length > 0, on = R.benches.filter(B => B.set.size).map(B => `${B.set.size} on the bench as ${B.name}`);
+  $('count').textContent = `${R.placed.size} of ${b.members.length} pieces on the frame${on.length ? ', ' + on.join(', ') : ''}`;
+  const lastRes = viewAt === null ? R.res[R.res.length - 1] : R.res[viewAt - 1], li0 = viewAt === null ? R.res.length - 1 : viewAt - 1;
+  const st = $('status');
+  st.className = 'status' + (lastRes && bad(lastRes) ? ' warn' : '');
+  st.textContent = note ? note
+    : adrag && adrag.moved ? (adrag.near ? `Let go: ${R.benches[adrag.k].name} goes into the frame as one` : `Drag ${R.benches[adrag.k].name} onto its outline on the frame`)
+    : pick && !(drag && drag.moved) ? `${names[pick]} picked: tap its green outline on the frame${benchShow ? ' or on the bench' : ''} to put it there (tap the piece again to let go of it)`
+    : drag && drag.moved ? (drag.near ? `Let go: ${names[drag.id]} snaps in` : `Drag ${names[drag.id]} close to its dashed outline`)
+    : lastRes ? stepText(lastRes, li0) : 'Tap a timber, then tap its dotted outline on the frame to put it on. Or drag it there: it snaps in when close.';
+  $('loads').textContent = loadText(sup, regs) || '—';
+  const red = [...sup.st].filter(([, v]) => v === 'none').map(([id]) => names[id]);
+  $('red').textContent = red.length ? `No support: ${red.join(', ')}` : '';
+  $('dead').textContent = dead.size ? `Can't go in any more from here: ${[...dead].map(id => names[id]).join(', ')}` : '';
+  // bench controls
+  for (const k of [0, 1]) {
+    const B = R.benches[k], nb = B.set.size;
+    $(`benchBtn${k}`).textContent = `Bench ${k + 1}: ${benchOn[k] || nb ? 'shown' : 'hidden'}`;
+    $(`benchBtn${k}`).classList.toggle('on', benchOn[k] || nb > 0);
+    $(`qname${k}`).disabled = nb > 0;
+    if (nb) $(`qname${k}`).value = B.name;
+    $(`qname${k}`).placeholder = benchName(R, k);
+    $(`setQ${k}`).hidden = !nb || viewAt !== null;
+    $(`setQ${k}`).textContent = `Set ${B.name} into the frame`;
+    $(`look${k}`).hidden = !(benchOn[k] || nb);
   }
-  for (const u of pl.units) out.push(`${model.bents[u.i].name} bent queens: guys on ${model.bents[u.near].name} and ${model.bents[u.far].name} bents`);
-  return out.length ? `<p class="stopnote">Not on the slab (flashing red): ${out.map(esc).join('; ')}.</p>` : '';
-}
-
-function renderMethods() {
-  const { model, pl } = cur, chosen = cur.payload.methods || {};
-  const ends = pl.order.filter(i => pl.bents[i].lift === 'tripod');
-  $('methods').innerHTML = ends.map(i => {
-    const b = model.bents[i], v = chosen[b.name] || 'tripod';
-    return `<label>${esc(b.name[0].toUpperCase() + b.name.slice(1))} bent<select data-bent="${esc(b.name)}">` +
-      METHOD_KEYS.map(k => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(METHODS[k].label)}</option>`).join('') +
-      '</select></label>';
-  }).join('');
-}
-
-$('methods').addEventListener('change', e => {
-  const sel = e.target.closest('select');
-  if (!sel || !cur) return;
-  const payload = { ...cur.payload, methods: { ...(cur.payload.methods || {}), [sel.dataset.bent]: sel.value } };
-  start(payload, `${sel.dataset.bent[0].toUpperCase() + sel.dataset.bent.slice(1)} bent: ${METHODS[sel.value].label.toLowerCase()}`, true);
-  const k = cur.tl.steps.findIndex(st => st.bent !== null && cur.model.bents[st.bent].name === sel.dataset.bent);
-  if (k >= 0) jumpStep(k);
-});
-
-// ---- view types: Build, Exploded joints, Section cut
-function renderSection() {
-  const ch = sectionChoices(cur.model), prev = $('secAt').value;
-  $('secAt').innerHTML = ch.map(c => `<option value="${c.id}">Cut at the ${esc(c.label)}</option>`).join('');
-  if (ch.some(c => c.id === prev)) $('secAt').value = prev;
-  pickSection(false);
-}
-function pickSection(reset = true) {
-  const c = sectionChoices(cur.model).find(q => q.id === $('secAt').value), m = cur.model;
-  const lo = c.axis === 'y' ? m.bents[0].y - 60 : -m.bents[0].postX - 40;
-  const hi = c.axis === 'y' ? m.bents.at(-1).y + 60 : m.bents[0].postX + 40;
-  Object.assign($('secPos'), { min: lo, max: hi, step: 1 });
-  if (reset || VIEW.axis !== c.axis) { VIEW.axis = c.axis; VIEW.pos = c.at; }
-  $('secPos').value = VIEW.pos;
-  updateSection();
-}
-function updateSection() {
-  setPlane();
-  const where = VIEW.axis === 'y' ? `${Math.round(VIEW.pos)}" back from the front bent line` : `${Math.round(Math.abs(VIEW.pos))}" ${VIEW.pos < 0 ? 'left of' : VIEW.pos > 0 ? 'right of' : 'on'} the centre line`;
-  const keep = VIEW.axis === 'y' ? (VIEW.flip ? 'front part kept' : 'back part kept') : (VIEW.flip ? 'left part kept' : 'right part kept');
-  $('secRead').textContent = `${where}; ${keep}`;
-  draw();
-}
-function setMode(v) {
-  VIEW.mode = v;
-  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.v === v));
-  $('vExplode').hidden = v !== 'explode';
-  $('vSection').hidden = v !== 'section';
-  draw();
-}
-document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.v); });
-$('explode').addEventListener('input', e => { VIEW.explode = Number(e.target.value) / 100; draw(); });
-$('joints').addEventListener('change', e => { VIEW.joints = e.target.checked; draw(); });
-$('secAt').addEventListener('change', () => pickSection(true));
-$('secPos').addEventListener('input', e => { VIEW.pos = Number(e.target.value); updateSection(); });
-$('secFlip').addEventListener('click', () => { VIEW.flip = !VIEW.flip; updateSection(); });
-$('secLook').addEventListener('click', () => {
-  const m = cur.model, n = VIEW.plane.normal, L = m.bents.at(-1).y, mid = [0, L / 2, m.building.sill + 90];
-  const t = VIEW.axis === 'y' ? [0, VIEW.pos, mid[2]] : [VIEW.pos, mid[1], mid[2]], d = Math.max(L, m.building.width) * 1.5;
-  V.controls.target.set(...t);
-  // from the cut-away side, looking into the cut faces
-  V.camera.position.set(t[0] - n.x * d + (VIEW.axis === 'y' ? d * 0.25 : 0), t[1] - n.y * d + (VIEW.axis === 'x' ? -d * 0.25 : 0), t[2] + d * 0.3);
-  V.controls.update();
-});
-
-function frameCamera() {
-  const L = cur.model.bents.at(-1).y, w = cur.model.building.width;
-  const k = Math.max(1, 1.25 / (V.camera.aspect || 1));       // stand back further on a narrow screen
-  V.camera.position.set(-w * 2.1 * k, -L * 0.9 * k, w * 1.35 * k);
-  V.controls.target.set(0, L * 0.45, 90);
-  V.controls.update();
-}
-
-function renderPlan() {
-  const { model, pl } = cur, lb = v => `${Math.round(v).toLocaleString()} lb`;
-  const rows = pl.order.map((i, k) => {
-    const b = model.bents[i], p = pl.bents[i], s = p.strut;
-    return `<tr><td>${k + 1}</td><td>${esc(b.name)}</td><td>${p.mp ? esc(METHODS[p.method].short) : p.lift === 'tripod' ? 'tripod' : 'off ' + esc(model.bents[p.lifter].name)}</td>
-      <td class="n">${lb(p.mass.W)}</td><td class="n">${lb(p.tackle)}</td><td class="n">${s ? lb(s.peak) : '—'}</td>
-      <td>${(p.phase2 || []).length ? `phase 2: ${p.phase2.length} piece${p.phase2.length > 1 ? 's' : ''}` : '—'}</td></tr>`;
-  }).join('');
-  const meth = pl.order.filter(i => pl.bents[i].mp).map(i => {
-    const mp = pl.bents[i].mp, m = METHODS[mp.key];
-    const cw = m.cw ? `; drums filled to ≈ ${Math.round(mp.fill / 8.34)} gal, drained from ${mp.drainFrom > 0 ? mp.drainFrom : '—'}°, ` +
-      `arm lands at ${Math.round(mp.land)}° (≈ ${lb(mp.bareWinch)} on the winch without it)` +
-      (centreOpen(model, model.bents[i]) ? '' : '; <b>no door opening at the centre of this end wall for the arm</b>') : '';
-    return `<li>${esc(model.bents[i].name)} bent, ${esc(m.label.toLowerCase())}: quadrant line ≈ ${lb(mp.peak)}, winch ≈ ${lb(mp.winchPeak)}` +
-      cw + (mp.over != null ? `; tail lines past ${mp.over}°, ≈ ${lb(mp.holdPeak)}` : '') + '</li>';
-  }).join('');
-  const units = pl.units.map(u => `<li>${esc(model.bents[u.i].name)} queens and collar: ${lb(u.mass.W)}, swing line ≈ ${lb(u.peak)}</li>`).join('');
-  $('plan').innerHTML = `<table class="stack"><thead><tr><th>#</th><th>Bent</th><th>Lift</th><th>Weight</th><th>Tackle</th><th>Slide pull</th><th>Waits</th></tr></thead><tbody>${rows}</tbody></table>
-    ${meth ? `<ul class="units">${meth}</ul>` : ''}
-    ${units ? `<ul class="units">${units}</ul>` : ''}
-    ${offSlabNote()}
-    ${cur.tl.stopped ? `<p class="stopnote">${esc(cur.tl.steps.at(-1).title)}. ${esc(cur.tl.steps.at(-1).note)}</p>` : ''}
-    ${pl.warn.length ? `<ul class="warn">${pl.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}`;
-}
-
-function renderSteps() {
-  $('steps').innerHTML = cur.tl.steps.map((s, k) => `<li><button data-k="${k}"><code>${esc(s.code)}</code> ${esc(s.title)}</button></li>`).join('');
-  const n = cur.model.bents.length;
-  $('mkey').textContent = cur.pl.order.map(i => `${bentLetter(i, n)}:${MLETTER[cur.pl.bents[i].method] || 'T'}`).join('  ');
-}
-
-let activeStep = -1;
-function setStepActive(k) {
-  if (k === activeStep) return;
-  activeStep = k;
-  const lis = $('steps').children;
-  for (let j = 0; j < lis.length; j++) lis[j].classList.toggle('on', j === k);
-  const li = lis[k], box = $('steps');
-  if (li) box.scrollTop = Math.max(0, li.offsetTop - box.clientHeight / 2);
-}
-
-function draw() {
-  if (!cur) return;
-  const { model, pl, tl, objs, rigs } = cur, sill = model.building.sill;
-  const s = stateAt(model, tl, T);
-  objs.forEach((o, i) => {
-    const bs = s.bents[i], p = pl.bents[i], b = model.bents[i];
-    if (bs.piv) { o.inner.position.set(0, PIN_U - bs.piv.uP, -bs.piv.vP); poseBent(o, sill, bs.piv.py, p.s, bs.th, bs.pz); }
-    else { o.inner.position.set(0, 0, 0); poseBent(o, sill, p.yf + p.s * (bs.shift || 0), p.s, bs.th, bs.pz); }
-    for (const m of b.members) {
-      const g = o.meshes[m.id], inUnit = o.unit.children.includes(g);
-      g.visible = (inUnit ? !!(bs.unit && bs.unit.show && (m.group !== 'qbraces' || bs.unit.braces)) : bs.shown.has(m.id)) ||
-                  !!(bs.ghost && bs.ghost.has(m.id));
-      g.position.z = (bs.drop[m.id] || 0) + (bs.late[m.id] || 0);
-    }
-    if (o.carts) { o.carts.visible = !!bs.carts && bs.th < 0.001; if (bs.cartPose) o.carts.userData.pose(bs.cartPose); }
-    if (o.up) {
-      const u = bs.unit;
-      if (u) poseUnit(o, u.psi, u.pz, u.dz, b.tieU1, o.up.q0, RIG.unit.pinA, o.up.vp);
-      else poseUnit(o, 0, RIG.unit.pinA, 0, b.tieU1, o.up.q0, RIG.unit.pinA, o.up.vp);
-      o.urig.tie.visible = bs.unitRig.tie; o.urig.onUnit.visible = bs.unitRig.onUnit; o.urig.spr.visible = bs.unitRig.spr;
-    }
-  });
-  hideAll(rigs);
-  hideMethod(cur.mrigs);
-  const r = s.rig;
-  if (r && r.method) {
-    const p = pl.bents[r.i], b = model.bents[r.i], bs = s.bents[r.i];
-    drawMethod(cur.mrigs, { model, b, p, mp: p.mp, obj: objs[r.i], th: bs.th, pz: bs.pz, brackets: r.brackets, cw: r.cw });
-    if (!METHODS[r.method].axleZ) showFeet(rigs, sill, b.postX, p.yf, p.s);
-  } else if (r) {
-    const p = pl.bents[r.i], b = model.bents[r.i], guys = [], bs = s.bents[r.i];
-    if (r.slide) {
-      const tops = r.slide.struts ? [-1, 1].map(sx => [sx * b.postX, r.slide.struts[0], sill + r.slide.struts[1]]) : null;
-      drawSlide(rigs, sill, b.postX, p.yf, p.s, r.slide.cantLen, r.slide.sledB, tops, r.slide.stopB, r.slide.foot,
-                p.yf + p.s * (bs.shift || 0));
-    }
-    if (r.tripod) {
-      drawTripod(rigs, sill, p.tripod);
-      p.tripod.feet.forEach((f, k) => { rigs.legs[k].material = onSlab(f[0], f[1]) ? MAT.cant : MAT.alarm; });
-    }
-    for (const [j, second] of [[r.spreader, false], [r.spreader2, true]]) {
-      if (j == null) continue;
-      const L = model.bents[j], top = drawSpreader(rigs, sill, L, second), away = Math.sign(L.y - b.y) || -1;
-      for (const sx of [-1, 1]) guys.push([[sx * L.postX, L.y, sill + L.postL - 4], [sx * (L.postX + 26), L.y + away * 170, 0]]);
-      const w = second ? rigs.winch2 : rigs.winch;
-      w.visible = true;
-      w.position.set(20, L.y - away * 45, 0);             // on the slab, in the bay, line through a lead block
-      void top;
-    }
-    setGuys(rigs, guys);
-    guys.forEach((gy, k) => {                           // a guy can only anchor outboard: off the slab, it flashes
-      const off = !onSlab(gy[1][0], gy[1][1]), an = rigs.anchors[k];
-      rigs.guys[k].material = off ? MAT.alarm : MAT.guy;
-      an.visible = off; an.position.set(gy[1][0], gy[1][1], 0);
+  // the tapped piece
+  if (info) {
+    const m = b.members.find(q => q.id === info), here = id => R.placed.has(id) || R.bench.has(id);
+    const bk = R.benchOf(m.id);
+    const js = joints.filter(j => j.owner === m || j.recv === m).map(j => {
+      const other = j.owner === m ? j.recv : j.owner, k = joints.indexOf(j);
+      const state = here(m.id) && here(other.id) && R.jstate.has(k) ? (R.jstate.get(k) === 'bad' ? "can't close" : 'joined') : 'open';
+      return `${j.owner === m ? 'its tenon into' : 'takes the tenon of'} ${names[other.id]} (${state})`;
     });
+    const where = R.placed.has(m.id) ? ` · ${({ rest: 'resting on a support', span: 'held by its joints', two: 'held by two people', none: 'NOTHING UNDER IT' })[sup.st.get(m.id)]}`
+      : bk >= 0 ? ` · on bench ${bk + 1} in ${R.benches[bk].name}` : '';
+    $('info').innerHTML = `<b>${names[m.id]}</b> · ${lb(m.w)}${where}<br>${js.join('<br>') || 'no joints'}`;
+  } else $('info').textContent = 'Tap a piece to see its joints.';
+  // supports
+  const sp = supports.find(s => s.id === selSup);
+  $('suptools').hidden = !sp || viewAt !== null;
+  if (sp) $('supname').textContent = `${sp.label} · ${Math.round(sp.ang)}°${sp.type === 'end' ? (sp.arm === false ? ' · no outrigger' : ' · outrigger on') : ''}`;
+  $('armBtn').hidden = !sp || sp.type !== 'end';
+  // steps
+  const ol = $('steps');
+  ol.replaceChildren(...R.res.map((r, i) => {
+    const li = document.createElement('li'), b0 = document.createElement('b');
+    b0.textContent = code(i) + ' ';
+    li.append(b0, stepBody(r, names));
+    li.className = r.t === 'sup' ? 'supstep' : !r.chk.ok ? 'conflict' : r.red && r.red.length ? 'nosup' : r.t === 'sub' ? 'benchstep' : '';
+    if (viewAt === i + 1) li.classList.add('here');
+    li.onclick = () => { viewAt = i + 1 === steps.length ? null : i + 1; info = null; render(); };
+    return li;
+  }));
+  if (viewAt !== null) for (let i = viewAt; i < steps.length; i++) {
+    const li = document.createElement('li'); li.className = 'later'; li.textContent = '(later step)';
+    li.onclick = () => { viewAt = i + 1 === steps.length ? null : i + 1; render(); };
+    ol.appendChild(li);
   }
-  setLines(rigs, s.lines);
-  const st = s.step || tl.steps[0];
-  applyView(cur, V.renderer, s, st);
-  $('stepTitle').textContent = `${st.code}  ${st.title}`;
-  $('stepTitle').classList.toggle('stop', !!st.stop);
-  $('stepNote').textContent = st.note;
-  $('stepRead').textContent = st.read ? st.read(s) || '' : '';
-  $('scrub').value = String(Math.round(T / tl.total * 1000));
-  $('clock').textContent = `${fmt(T)} / ${fmt(tl.total)}`;
-  setStepActive(tl.steps.indexOf(st));
+  $('latest').hidden = viewAt === null;
+  $('viewing').textContent = viewAt === null ? '' : `Looking at step ${viewAt} of ${steps.length}. Pieces can't be moved while looking back.`;
 }
 
-const fmt = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-
-function onSlab(x, y) {
-  const m = cur.model, W2 = m.bents[0].postX - ((m.building.wall && m.building.wall.thick) || 10) / 2;
-  return Math.abs(x) <= W2 + 0.5 && y >= m.bents[0].y - 0.5 && y <= m.bents.at(-1).y + 0.5;
+// ---- placing --------------------------------------------------------------------------------
+// where: 'frame' | 'bench0' | 'bench1'; at: the step's old index when a piece taken off goes back the same way
+function place(id, where, at) {
+  const R = R_(), k = where === 'frame' ? -1 : +where.slice(5);
+  const step = k >= 0 ? { t: 'sub', k, name: benchName(R, k), id } : { t: 'place', id };
+  if (at == null) {
+    if (supportChanges(R.sups, supports).length) steps.push({ t: 'sup', supports: clone(supports) });
+    steps.push(step);
+  } else steps.splice(at, 0, step);
+  const Rb = R_(steps.indexOf(step));
+  const chk = moveCheck(new Set([id]), k >= 0 ? Rb.benches[k].set : Rb.placed, joints);
+  const T = k >= 0 ? [0, bdu(k)] : [0, 0];
+  // slide in: from where it was dropped (or lay), to where it starts, then home along its tenons
+  const from = drag ? drag.off : (off[id] || [0, 0]);
+  off[id] = [0, 0]; pick = null;
+  const legs = chk.ok && chk.vec ? [from, [T[0] - chk.vec[0] * chk.dist, T[1] - chk.vec[1] * chk.dist], T] : [from, T];
+  if (!chk.ok) blink([id, ...chk.rows.map(r => r.fixed.id)]);
+  animate([id], legs);
+  save();
 }
 
-function loop(now) {
-  flash(now);
-  const dt = Math.min((now - last) / 1000, 0.1);
-  last = now;
-  if (playing && cur) {
-    T = Math.min(T + dt * speed, cur.tl.total);
-    if (T >= cur.tl.total) setPlaying(false);
-    draw();
+// the whole sub-assembly on bench k goes into the frame as one
+function setAssembly(k, from) {
+  const R = R_(), B = R.benches[k];
+  if (!B.set.size || viewAt !== null) return;
+  if (supportChanges(R.sups, supports).length) steps.push({ t: 'sup', supports: clone(supports) });
+  steps.push({ t: 'set', k, name: B.name });
+  const ids = [...B.set], chk = moveCheck(new Set(ids), R.placed, joints), D = from || [0, bdu(k)];
+  const legs = chk.ok && chk.vec ? [D, [-chk.vec[0] * chk.dist, -chk.vec[1] * chk.dist], [0, 0]] : [D, [0, 0]];
+  if (!chk.ok) blink([...ids, ...chk.rows.map(r => r.fixed.id)]);
+  benchOn[k] = false; $(`qname${k}`).value = '';
+  animate(ids, legs);
+  save(); fit();
+}
+
+function blink(ids) { flash = new Set(ids); setTimeout(() => { flash = new Set(); render(); }, 2400); }
+
+// the slide in, on a timer so it always finishes (frames can be held back in some in-app browsers)
+function animate(ids, legs) {
+  const t0 = performance.now(), per = 260, total = per * (legs.length - 1);
+  const me = anim = { ids, off: legs[0] };
+  const tick = () => {
+    if (anim !== me) return;
+    const t = Math.min((performance.now() - t0) / per, legs.length - 1);
+    const k = Math.min(Math.floor(t), legs.length - 2), f = Math.min(t - k, 1), e = f * f * (3 - 2 * f);
+    const a = legs[k], c = legs[k + 1];
+    me.off = [a[0] + (c[0] - a[0]) * e, a[1] + (c[1] - a[1]) * e];
+    if (t >= legs.length - 1) { anim = null; render(); return; }
+    render(); setTimeout(tick, 30);
+  };
+  tick();
+  setTimeout(() => { if (anim === me) { anim = null; render(); } }, total + 400);
+}
+
+// ---- pointer: pieces, outlines, supports, pan, pinch ----------------------------------------------
+svg.addEventListener('pointerdown', ev => { try { down(ev); } catch (e) { reset(); oops(e); } });
+function reset() { if (drag) cancelDrag(); drag = sdrag = pan = plan = pinch = adrag = null; pointers.clear(); render(); }
+function down(ev) {
+  note = null;
+  if (anim) anim = null;                                       // a tap during a slide-in finishes it at once
+  if (ev.isPrimary) { pointers.clear(); pinch = null; }        // a new touch: forget any finger whose lift was missed
+  pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+  svg.setPointerCapture(ev.pointerId);
+  if (pointers.size === 2) {                                   // two fingers: pinch to zoom
+    if (drag) cancelDrag();
+    sdrag = null; pan = null;
+    const [p, q] = [...pointers.values()];
+    pinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]) };
+    return;
   }
-  V.controls.update();
-  V.renderer.render(V.scene, V.camera);
-  requestAnimationFrame(loop);
+  const t = ev.target.closest && ev.target.closest('[data-id],[data-sup],[data-plan],[data-rot],[data-asm]'), p = toBent(svg, ev);
+  if (viewAt === null && t && t.dataset.asm) {                 // ✥ handle: drag the whole sub-assembly
+    const k = +t.dataset.asm;
+    adrag = { k, start: p, off0: [0, bdu(k)], off: [0, bdu(k)], moved: false, near: false };
+    render(); return;
+  }
+  if (viewAt === null && t && t.dataset.rot) {                 // ⟲ ⟳ knob: turn the chosen cart 45°
+    const sp = supports.find(s => s.id === selSup);
+    if (sp) { sp.ang = ((sp.ang + (t.dataset.rot === 'ccw' ? 45 : -45)) % 360 + 360) % 360; if (sp.ang > 180) sp.ang -= 360; save(); render(); }
+    pointers.delete(ev.pointerId); return;
+  }
+  if (viewAt === null && t && t.dataset.plan) { plan = { id: t.dataset.plan, where: t.dataset.where }; pan = { x: ev.clientX, y: ev.clientY, moved: false }; return; }
+  if (viewAt === null && t && t.dataset.id) {
+    const id = t.dataset.id, R = R_();
+    if (R.placed.has(id) && !steps.some(s => s.t === 'place' && s.id === id)) {   // part of a set sub-assembly: stays
+      info = id; pan = { x: ev.clientX, y: ev.clientY, moved: false }; render(); return;
+    }
+    const at = steps.findIndex(s => (s.t === 'place' || s.t === 'sub') && s.id === id);
+    const kind = at >= 0 ? steps[at].t : null, bk = kind === 'sub' ? (steps[at].k || 0) : -1;
+    if (at >= 0) steps.splice(at, 1);
+    const o0 = kind === 'place' ? [0, 0] : kind === 'sub' ? [0, bdu(bk)] : off[id];
+    drag = { id, start: p, off0: o0, off: o0, moved: false, at: at >= 0 ? at : null, kind, bk, near: at >= 0 };
+    info = id;
+  } else if (viewAt === null && t && t.dataset.sup) {
+    selSup = t.dataset.sup;
+    const sp = supports.find(s => s.id === selSup);
+    sdrag = { sp, start: p, x0: sp.x, u0: sp.u, moved: false };
+  } else pan = { x: ev.clientX, y: ev.clientY, moved: false };
+  render();
 }
 
-function setPlaying(on) {
-  playing = on;
-  $('play').textContent = on ? 'Pause' : 'Play';
-  $('play').setAttribute('aria-pressed', on ? 'true' : 'false');
+// which target a dragged piece is close to: 'frame', 'bench0', 'bench1' or null
+function nearTo(o) {
+  if (Math.hypot(o[0], o[1]) <= SNAP) return 'frame';
+  for (const k of shownBenches(R_())) if (Math.hypot(o[0], o[1] - bdu(k)) <= SNAP) return `bench${k}`;
+  return null;
 }
 
-function jumpStep(k) {
-  const st = cur.tl.steps[Math.max(0, Math.min(k, cur.tl.steps.length - 1))];
-  T = st.t0 + 0.001;
-  draw();
-}
-
-$('play').addEventListener('click', () => { if (cur && T >= cur.tl.total) T = 0; setPlaying(!playing); });
-$('prev').addEventListener('click', () => jumpStep(cur.tl.steps.indexOf(stateAt(cur.model, cur.tl, T).step) - 1));
-$('next').addEventListener('click', () => jumpStep(cur.tl.steps.indexOf(stateAt(cur.model, cur.tl, T).step) + 1));
-$('scrub').addEventListener('input', e => { T = Number(e.target.value) / 1000 * cur.tl.total; draw(); });
-$('speed').addEventListener('change', e => { speed = Number(e.target.value); });
-$('steps').addEventListener('click', e => { const b = e.target.closest('button'); if (b) jumpStep(Number(b.dataset.k)); });
-$('view').addEventListener('pointerdown', () => setPlaying(false), { passive: true });
-$('file').addEventListener('change', async e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  try { start(JSON.parse(await f.text()), `Loaded ${f.name}`); } catch (err) { $('msg').textContent = `Could not read ${f.name}: ${err.message}`; }
+svg.addEventListener('pointermove', ev => {
+  if (!pointers.has(ev.pointerId)) return;
+  pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+  if (pinch && pointers.size === 2) {
+    const [p, q] = [...pointers.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (d > 0 && pinch.d > 0) view.zoom(pinch.d / d);
+    pinch.d = d;
+    return;
+  }
+  const p = toBent(svg, ev);
+  if (adrag) {
+    adrag.off = [adrag.off0[0] + p[0] - adrag.start[0], adrag.off0[1] + p[1] - adrag.start[1]];
+    if (Math.hypot(p[0] - adrag.start[0], p[1] - adrag.start[1]) > 2) adrag.moved = true;
+    adrag.near = Math.hypot(adrag.off[0], adrag.off[1]) <= SNAP;
+    render();
+  } else if (drag) {
+    drag.off = [drag.off0[0] + p[0] - drag.start[0], drag.off0[1] + p[1] - drag.start[1]];
+    if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 2) drag.moved = true;
+    drag.near = !!nearTo(drag.off);
+    render();
+  } else if (sdrag) {
+    sdrag.sp.x = Math.round(sdrag.x0 + p[0] - sdrag.start[0]); sdrag.sp.u = Math.round(sdrag.u0 + p[1] - sdrag.start[1]);
+    sdrag.moved = true;
+    render();
+  } else if (pan) {
+    const vb = view.get(), k = vb.w / svg.clientWidth;
+    view.pan((ev.clientX - pan.x) * k, (ev.clientY - pan.y) * k);
+    pan.x = ev.clientX; pan.y = ev.clientY; pan.moved = true;
+  }
 });
-$('openLink').addEventListener('click', async () => {
+
+function cancelDrag() {
+  if (drag && drag.at !== null) steps.splice(drag.at, 0, drag.kind === 'sub' ? { t: 'sub', k: drag.bk, name: benchName(R_(drag.at), drag.bk), id: drag.id } : { t: 'place', id: drag.id });
+  drag = null;
+}
+
+function up(ev) {
+  pointers.delete(ev.pointerId);
+  if (pinch) { if (pointers.size < 2) pinch = null; return; }
+  if (drag) {
+    const d = drag, where = d.moved ? nearTo(d.off) : null;
+    if (!d.moved) { cancelDrag(); if (d.at === null) pick = pick === d.id ? null : d.id; }
+    else if (where) { place(d.id, where, where === (d.kind === 'sub' ? `bench${d.bk}` : 'frame') ? d.at : null); drag = null; }
+    else { off[d.id] = d.off; drag = null; save(); }
+  }
+  if (sdrag) { sdrag = null; save(); }
+  if (adrag) {                                        // a whole sub-assembly let go: in if close, else back to its bench
+    const a = adrag; adrag = null;
+    if (a.moved && a.near) setAssembly(a.k, a.off);
+    render(); return;
+  }
+  if (plan && pan && !pan.moved) {                    // tapped an outline
+    if (pick === plan.id) place(pick, plan.where || 'frame');
+    else if (pick) note = `That outline is the ${names[plan.id]}. ${names[pick]} goes in the green outline.`;
+    else info = plan.id;
+    plan = null; pan = null; render(); return;
+  }
+  plan = null;
+  if (pan && !pan.moved) { selSup = null; if (!info || !R_().placed.has(info)) info = null; }
+  pan = null;
+  render();
+}
+const safeUp = ev => { try { up(ev); } catch (e) { reset(); oops(e); } };
+svg.addEventListener('pointerup', safeUp);
+svg.addEventListener('pointercancel', safeUp);
+svg.addEventListener('lostpointercapture', ev => { if (pointers.has(ev.pointerId)) safeUp(ev); });
+svg.addEventListener('wheel', ev => { ev.preventDefault(); view.zoom(ev.deltaY > 0 ? 1.12 : 1 / 1.12); }, { passive: false });
+
+// ---- tools ----------------------------------------------------------------------------------
+$('zin').onclick = () => view.zoom(1 / 1.3);
+$('zout').onclick = () => view.zoom(1.3);
+$('zfit').onclick = fit;
+function fit() { const sh = b ? shownBenches(R_()) : []; view.fit(ext.x0, ext.x1, sh.length ? ext.u0 + bdu(Math.max(...sh)) - 6 : tray.bottom, ext.u1); }
+for (const k of [0, 1]) {
+  $(`benchBtn${k}`).onclick = () => { if (!R_().benches[k].set.size) benchOn[k] = !benchOn[k]; fit(); render(); };
+  $(`setQ${k}`).onclick = () => setAssembly(k);
+  $(`qname${k}`).oninput = () => render();
+  $(`look${k}`).onclick = () => view.fit(ext.x0, ext.x1, ext.u0 + bdu(k) - 6, ext.u1 + bdu(k) + 6);   // zoom to bench k
+}
+// top-bar shortcut: show the next hidden bench (bench 1, then bench 2) and zoom to it
+$('benchTop').onclick = () => {
+  const R = R_(), k = [0, 1].find(q => !benchOn[q] && !R.benches[q].set.size);
+  if (k === undefined) { $('look0').click(); return; }
+  benchOn[k] = true; render(); view.fit(ext.x0, ext.x1, ext.u0 + bdu(k) - 6, ext.u1 + bdu(k) + 6);
+  note = `Bench ${k + 1} is open below the pieces tray. Tap a timber, then its green outline on the bench. Drag the ✥ handle onto the frame when it's done; "View frame" or Fit shows everything.`;
+  render();
+};
+$('lookF').onclick = () => view.fit(ext.x0, ext.x1, tray.bottom, ext.u1);
+
+for (const [btn, type] of [['addCentre', 'centre'], ['addEnd', 'end'], ['addBlock', 'block'], ['addFoot', 'foot']]) {
+  $(btn).onclick = () => {
+    const n = supports.filter(s => s.type === type).length + 1, tu = (b.tieU0 + b.tieU1) / 2;
+    const sp = { id: `${type}${Date.now() % 1e6}`, type, x: 0, u: type === 'foot' ? 6 : tu - 30, ang: 0, label: `${TYPES[type].label} ${n}` };
+    supports.push(sp); selSup = sp.id; save(); render();
+  };
+}
+const selected = () => supports.find(s => s.id === selSup);
+$('rotL').onclick = () => { const s = selected(); if (s) { s.ang += 45; save(); render(); } };
+$('rotR').onclick = () => { const s = selected(); if (s) { s.ang -= 45; save(); render(); } };
+$('armBtn').onclick = () => { const s = selected(); if (s) { s.arm = s.arm === false; save(); render(); } };
+$('delSup').onclick = () => { supports = supports.filter(s => s.id !== selSup); selSup = null; save(); render(); };
+$('latest').onclick = () => { viewAt = null; render(); };
+$('undo').onclick = () => {
+  reset(); anim = null; $('msg').textContent = '';
+  if (viewAt !== null) { viewAt = null; render(); return; }
+  if (!steps.length) return;
+  const s = steps.pop();
+  if (s.t === 'sup') supports = clone(R_().sups);
+  else if (s.t === 'set') benchOn[s.k || 0] = true;              // back onto its bench, still framed
+  else off[s.id] = tray.off[s.id];
+  save(); fit(); render();
+};
+let armed = 0;                                       // start over takes two taps (no pop-up dialogs)
+const startOver = ev => {
+  if (Date.now() - armed > 4000) { armed = Date.now(); flashBtn(ev.target, 'Tap again to clear'); return; }
+  armed = 0; reset(); anim = null; pick = null; note = null;
+  steps = []; supports = defaultSupports(b); off = clone(tray.off); viewAt = null; info = null; selSup = null;
+  benchOn = [false, false]; $('qname0').value = ''; $('qname1').value = ''; $('msg').textContent = '';
+  save(); fit(); render();
+};
+$('reset').onclick = startOver;
+$('resetTop').onclick = startOver;
+$('tidy').onclick = () => { const R = R_(); for (const m of b.members) if (!R.placed.has(m.id) && !R.bench.has(m.id)) off[m.id] = tray.off[m.id]; save(); render(); };
+
+// ---- copy out -------------------------------------------------------------------------------
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); flashBtn(btn, 'Copied'); }
+  catch (e) { $('out').value = text; $('out').hidden = false; $('out').select(); flashBtn(btn, 'Select and copy below'); }
+}
+function flashBtn(btn, t) { const o = btn.textContent; btn.textContent = t; setTimeout(() => { btn.textContent = o; }, 1600); }
+$('copyText').onclick = ev => copy(`${model.name} — ${b.name} bent assembly order\n` + R_().res.map((r, i) => stepText(r, i)).join('\n'), ev.target);
+$('copyJson').onclick = ev => copy(JSON.stringify({
+  format: 'tf-order', version: 1, design: model.name, bent: b.name,
+  steps: steps.map(s => (s.t === 'place' ? { place: s.id, name: names[s.id] } : s.t === 'sub' ? { bench: s.k || 0, assembly: s.name, place: s.id, name: names[s.id] }
+    : s.t === 'set' ? { set: s.name, bench: s.k || 0 } : { supports: s.supports })),
+}, null, 1), ev.target);
+
+// ---- design and bent ------------------------------------------------------------------------
+const key = () => `tfasm:${model.name}:${b.name}`;
+function save() {
+  try { localStorage.setItem(key(), JSON.stringify({ steps, supports, off })); } catch (e) { /* storage off */ }
+}
+
+function setBent(i) {
+  bi = i; b = model.bents[i]; joints = fixJoints(findJoints(b)); names = nameAll(b, joints);
+  ext = extent(b); tray = trayLayout(b, ext); BD = ext.u1 - ext.u0 + 12;
+  steps = []; supports = defaultSupports(b); off = clone(tray.off); viewAt = null; info = null; selSup = null; benchOn = [false, false];
+  try {
+    const s = JSON.parse(localStorage.getItem(key()) || 'null');
+    if (s && s.steps.every(q => q.t === 'sup' || q.t === 'set' || b.members.some(m => m.id === q.id))) {
+      steps = s.steps; supports = s.supports; off = { ...off, ...s.off };
+    }
+  } catch (e) { /* storage off */ }
+  fit(); render();
+}
+
+function setDesign(p) {
+  const errs = validate(p);
+  if (errs.length) { $('msg').textContent = errs[0]; return false; }
+  raw = p;
+  model = buildModel(tiesOn() ? withDoorTies(p) : p);
+  $('design').textContent = model.name;
+  const sel = $('bent');
+  sel.replaceChildren(...model.bents.map((bt, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${bt.name} bent`; return o; }));
+  sel.value = 0;
+  setBent(0);
+  $('msg').textContent = '';
+  return true;
+}
+$('bent').onchange = ev => setBent(+ev.target.value);
+$('dties').checked = tiesOn();
+$('dties').onchange = ev => {
+  setTies(ev.target.checked);
+  const keep = bi; setDesign(raw); if (keep < model.bents.length) { $('bent').value = keep; setBent(keep); }
+};
+$('file').onchange = async ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  try { const p = JSON.parse(await f.text()); if (setDesign(p)) remember(p); } catch (e) { $('msg').textContent = 'That file is not a design (tf-build JSON).'; }
+};
+$('openLink').onclick = async () => {
   try {
     const p = await decodeLink($('link').value.trim().replace(/^[^#]*/, ''));
-    if (!p) throw new Error('no design in that link (#d=...)');
-    start(p, 'Loaded from the pasted link');
-  } catch (err) { $('msg').textContent = `That link did not open: ${err.message}`; }
-});
-$('copy').addEventListener('click', async () => {
-  if (!cur) return;
-  const url = await encodeLink(cur.payload, location.href.split('#')[0]);
-  try { await navigator.clipboard.writeText(url); $('msg').textContent = 'Link copied.'; }
-  catch { $('link').value = url; $('msg').textContent = 'Copy the link from the box.'; }
-});
-// step notes and readout on or off; the step code and title always stay so issues can be named
-function setNotes(on) {
-  document.querySelector('.stage').classList.toggle('nonotes', !on);
-  $('notes').setAttribute('aria-pressed', String(on)); $('notes').textContent = on ? 'Notes on' : 'Notes off';
-  try { localStorage.setItem('tfNotes', on ? '1' : '0'); } catch (e) { /* no storage here */ }
-}
-$('notes').addEventListener('click', () => setNotes($('notes').getAttribute('aria-pressed') !== 'true'));
-try { if (localStorage.getItem('tfNotes') === '0') setNotes(false); } catch (e) { /* no storage here */ }
-
-$('issue').addEventListener('click', async () => {
-  if (!cur) return;
-  const st = stateAt(cur.model, cur.tl, T).step || cur.tl.steps[0];
-  const url = (await encodeLink(cur.payload, location.href.split('#')[0])) + `&t=${T.toFixed(1)}`;
-  const text = `${st.code} ${st.title} (at ${fmt(T)})\n${url}`;
-  try { await navigator.clipboard.writeText(text); $('msg').textContent = `Issue reference ${st.code} copied.`; }
-  catch { $('link').value = text; $('msg').textContent = 'Copy the issue reference from the box.'; }
-});
-document.addEventListener('keydown', e => {
-  if (e.target.closest('input,textarea,select')) return;
-  if (e.key === ' ') { e.preventDefault(); $('play').click(); }
-  if (e.key === 'ArrowRight') $('next').click();
-  if (e.key === 'ArrowLeft') $('prev').click();
-});
+    if (!p) throw new Error();
+    if (setDesign(p)) remember(p);
+  } catch (e) { $('msg').textContent = 'No design in that link (it needs the #d=… part).'; }
+};
 
 (async () => {
-  requestAnimationFrame(t => { last = t; loop(t); });
-  try {
-    const fromLink = await decodeLink(location.hash);
-    if (fromLink) {
-      await start(fromLink, 'Design from the link');
-      const tm = /[#&]t=([\d.]+)/.exec(location.hash);
-      if (tm && cur) { T = Math.min(Number(tm[1]), cur.tl.total); draw(); }
-      return;
-    }
-  } catch (err) { $('msg').textContent = `The link's design could not be read (${err.message}); showing the sample.`; }
-  try { start(await loadDefault(), 'Sample design: 24 x 24 barn, 2 bays'); }
-  catch (err) { $('msg').textContent = `No design to show: ${err.message}`; }
+  let p = null;
+  try { p = await decodeLink(location.hash); } catch (e) { p = null; }
+  if (!p) p = remembered();
+  if (!p) p = await (await fetch('data/barn-24x36.json')).json();       // Luke's 24 x 36 barn, 3 bays
+  setDesign(p);
 })();
+window.tfAsm = { get steps() { return steps; }, get off() { return off; }, replay: () => R_(), names: () => names, get BD() { return BD; } };
